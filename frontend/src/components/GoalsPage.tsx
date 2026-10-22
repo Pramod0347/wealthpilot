@@ -20,6 +20,33 @@ import { usePrivacyMode } from '../context/PrivacyContext'
 import { Icon, type IconName } from './Icon'
 import PrivateValue from './ui/PrivateValue'
 import {
+  Target,
+  Trophy,
+  TrendingUp,
+  Calendar,
+  Clock,
+  AlertTriangle,
+  CheckCircle2,
+  ShieldCheck,
+  Landmark,
+  Plus,
+  RefreshCw,
+  Search,
+  Pencil,
+  Trash2,
+  Sparkles,
+  X,
+  Car,
+  Home,
+  Plane,
+  GraduationCap,
+  LayoutGrid,
+  Table as TableIcon,
+  AlertCircle,
+  ArrowRight,
+  Info,
+} from 'lucide-react'
+import {
   useBankAccountsQuery,
   useFinancialGoalsQuery,
   useFinancialGoalsSummaryQuery,
@@ -31,9 +58,9 @@ import { primaryButtonClass, secondaryButtonClass } from '../styles/buttonStyles
 // ─── Design Tokens ────────────────────────────────────────────────────────────
 const LABEL = 'text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500'
 const CARD_CONTAINER =
-  'rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/90 sm:p-7'
+  'rounded-3xl border border-slate-200/80 bg-white p-6 shadow-sm dark:border-slate-800/80 dark:bg-slate-900/90 sm:p-7'
 const INNER_TILE =
-  'rounded-2xl border border-slate-100 bg-slate-50/80 p-4 sm:p-5 transition-colors dark:border-slate-800/60 dark:bg-slate-800/40'
+  'rounded-2xl border border-slate-100 bg-slate-50/70 p-4 sm:p-5 transition-colors dark:border-slate-800/60 dark:bg-slate-800/40'
 
 type ViewMode = 'cards' | 'table'
 type SortOption = 'progress_desc' | 'progress_asc' | 'date_asc' | 'target_desc' | 'name_asc'
@@ -215,6 +242,44 @@ function goalTypeIcon(type: FinancialGoal['goal_type']): IconName {
       return 'reports'
     default:
       return 'ai'
+  }
+}
+
+function renderGoalIcon(type: FinancialGoal['goal_type'], className = 'h-5 w-5') {
+  switch (type) {
+    case 'vehicle':
+      return <Car className={className} />
+    case 'house':
+      return <Home className={className} />
+    case 'travel':
+      return <Plane className={className} />
+    case 'education':
+      return <GraduationCap className={className} />
+    case 'emergency_fund':
+      return <ShieldCheck className={className} />
+    case 'retirement':
+      return <Clock className={className} />
+    default:
+      return <Target className={className} />
+  }
+}
+
+function getCategoryGradient(type: FinancialGoal['goal_type']) {
+  switch (type) {
+    case 'vehicle':
+      return 'border-blue-500/20 bg-gradient-to-br from-blue-500/15 to-indigo-500/10 text-blue-600 dark:text-blue-400'
+    case 'house':
+      return 'border-amber-500/20 bg-gradient-to-br from-amber-500/15 to-orange-500/10 text-amber-600 dark:text-amber-400'
+    case 'travel':
+      return 'border-sky-500/20 bg-gradient-to-br from-sky-500/15 to-cyan-500/10 text-sky-600 dark:text-sky-400'
+    case 'emergency_fund':
+      return 'border-teal-500/20 bg-gradient-to-br from-teal-500/15 to-emerald-500/10 text-teal-600 dark:text-teal-400'
+    case 'retirement':
+      return 'border-purple-500/20 bg-gradient-to-br from-purple-500/15 to-pink-500/10 text-purple-600 dark:text-purple-400'
+    case 'education':
+      return 'border-indigo-500/20 bg-gradient-to-br from-indigo-500/15 to-violet-500/10 text-indigo-600 dark:text-indigo-400'
+    default:
+      return 'border-teal-500/20 bg-gradient-to-br from-teal-500/15 to-emerald-500/10 text-teal-600 dark:text-teal-400'
   }
 }
 
@@ -776,318 +841,346 @@ export default function GoalsPage() {
           ].join(' ')}
         >
           <div className="flex items-center gap-2">
-            <Icon
-              name={statusTone === 'emerald' ? 'paid' : statusTone === 'rose' ? 'warning' : 'alert'}
-              className="h-4 w-4"
-            />
+            {statusTone === 'emerald' ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : statusTone === 'rose' ? (
+              <AlertCircle className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+            )}
             <span className="font-medium">{statusMessage}</span>
           </div>
           <button
             type="button"
             onClick={() => setStatusMessage(null)}
-            className="shrink-0 p-1 opacity-70 hover:opacity-100"
+            className="rounded-lg p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
           >
-            <Icon name="close" className="h-4 w-4" />
+            <X className="h-4 w-4" />
           </button>
         </div>
       ) : null}
 
-      {/* ── TOP COMMAND & PULSE BAR ── */}
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/90 lg:flex-row lg:items-center lg:justify-between lg:px-6 lg:py-3.5">
-        {/* Left: Pulse & Overview */}
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-75" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-teal-500" />
-            </span>
-            <span className={LABEL}>Financial Goals & Milestones</span>
+      {/* ── Executive Header Command Bar ───────────────────────────────── */}
+      <div className={`${CARD_CONTAINER} relative overflow-hidden`}>
+        {/* Ambient background glow */}
+        <div className="pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full bg-teal-500/10 blur-3xl" />
+
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="grid h-11 w-11 place-items-center rounded-2xl border border-teal-500/20 bg-gradient-to-br from-teal-500/20 to-emerald-500/10 text-teal-600 dark:text-teal-400 shadow-sm">
+                <Target className="h-5 w-5" />
+              </div>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                Financial Goals & Milestones
+              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/30 bg-teal-500/10 px-3 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-teal-500 animate-pulse" />
+                  {activeGoals.length} Active {activeGoals.length === 1 ? 'Target' : 'Targets'}
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  <Trophy className="h-3.5 w-3.5 text-amber-500" />
+                  {achievedGoals.length} Achieved
+                </span>
+              </div>
+            </div>
+            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-2xl pl-0.5">
+              Capital accumulation targets, automated balance linking, required monthly run-rate pacing, and verified milestone purchases.
+            </p>
           </div>
-          <span className="hidden text-slate-300 dark:text-slate-700 sm:inline">|</span>
-          <span className="text-xs text-slate-600 dark:text-slate-300">
-            {activeGoals.length} Active {activeGoals.length === 1 ? 'Target' : 'Targets'} · {achievedGoals.length} Achieved
-          </span>
-          {monthlyRunRate > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs font-medium text-teal-700 dark:border-teal-500/20 dark:bg-teal-500/10 dark:text-teal-300">
-              Runway Pace: {formatMoney(monthlyRunRate)}/mo
-            </span>
-          )}
+
+          {/* Quick Action Buttons */}
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={refreshData}
+              disabled={isRefreshing}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/80 px-3.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition active:scale-95 shadow-sm"
+              title="Refresh goals data"
+            >
+              <RefreshCw className={['h-3.5 w-3.5', isRefreshing ? 'animate-spin' : ''].join(' ')} />
+              <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openAchievementModal}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/80 px-3.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition active:scale-95 shadow-sm"
+            >
+              <Trophy className="h-3.5 w-3.5 text-amber-500" />
+              <span>Add Achievement</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-400 hover:to-emerald-500 px-4 text-xs font-semibold text-white shadow-sm transition active:scale-95"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Add New Goal</span>
+            </button>
+          </div>
         </div>
 
-        {/* Center: Health Breadth Pills */}
-        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 dark:border-slate-800 dark:bg-slate-800/60">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            <span className="font-semibold text-slate-900 dark:text-white">
-              {(summary?.status_counts?.completed ?? 0) + (summary?.status_counts?.on_track ?? 0)}
-            </span>
-            <span className="text-slate-400">On Track</span>
+        {/* Navigation Tabs & Health Pacing Bar */}
+        <div className="mt-6 flex flex-col gap-4 border-t border-slate-100 pt-5 dark:border-slate-800/80 sm:flex-row sm:items-center sm:justify-between">
+          {/* Segmented Pill Tabs */}
+          <div className="inline-flex rounded-2xl bg-slate-100/80 p-1 dark:bg-slate-800/60 border border-slate-200/50 dark:border-slate-700/50">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('active')
+                setCategoryFilter('all')
+              }}
+              className={[
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all',
+                activeTab === 'active'
+                  ? 'bg-white text-teal-700 shadow-sm dark:bg-slate-900 dark:text-teal-300'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+              ].join(' ')}
+            >
+              <Target className="h-3.5 w-3.5" />
+              <span>Active Goals</span>
+              <span className="rounded-full bg-slate-200/60 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                {activeGoals.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('achieved')
+                setCategoryFilter('all')
+              }}
+              className={[
+                'inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all',
+                activeTab === 'achieved'
+                  ? 'bg-white text-teal-700 shadow-sm dark:bg-slate-900 dark:text-teal-300'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200',
+              ].join(' ')}
+            >
+              <Trophy className="h-3.5 w-3.5 text-amber-500" />
+              <span>Achieved Milestones</span>
+              <span className="rounded-full bg-slate-200/60 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                {achievedGoals.length}
+              </span>
+            </button>
           </div>
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 dark:border-slate-800 dark:bg-slate-800/60">
-            <span className="h-2 w-2 rounded-full bg-amber-500" />
-            <span className="font-semibold text-slate-900 dark:text-white">{summary?.status_counts?.watch ?? 0}</span>
-            <span className="text-slate-400">Watch</span>
-          </div>
-          <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 dark:border-slate-800 dark:bg-slate-800/60">
-            <span className="h-2 w-2 rounded-full bg-rose-500" />
-            <span className="font-semibold text-slate-900 dark:text-white">{summary?.status_counts?.behind ?? 0}</span>
-            <span className="text-slate-400">Behind</span>
+
+          {/* Health Pacing Strip */}
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            {monthlyRunRate > 0 && (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-teal-500/20 bg-teal-500/10 px-3 py-1.5 font-medium text-teal-700 dark:text-teal-300">
+                <Clock className="h-3.5 w-3.5" />
+                <span>Runway Pace:</span>
+                <span className="font-bold">{formatMoney(monthlyRunRate)}/mo</span>
+              </div>
+            )}
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/60 bg-slate-50/80 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-800/60">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span className="font-semibold text-slate-900 dark:text-white">
+                {(summary?.status_counts?.completed ?? 0) + (summary?.status_counts?.on_track ?? 0)}
+              </span>
+              <span className="text-slate-400">On Track</span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/60 bg-slate-50/80 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-800/60">
+              <span className="h-2 w-2 rounded-full bg-amber-500" />
+              <span className="font-semibold text-slate-900 dark:text-white">{summary?.status_counts?.watch ?? 0}</span>
+              <span className="text-slate-400">Watch</span>
+            </div>
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/60 bg-slate-50/80 px-3 py-1.5 dark:border-slate-800 dark:bg-slate-800/60">
+              <span className="h-2 w-2 rounded-full bg-rose-500" />
+              <span className="font-semibold text-slate-900 dark:text-white">{summary?.status_counts?.behind ?? 0}</span>
+              <span className="text-slate-400">Behind</span>
+            </div>
           </div>
         </div>
-
-        {/* Right: Quick Action Buttons */}
-        <div className="flex items-center gap-2 justify-end">
-          <button
-            type="button"
-            onClick={refreshData}
-            disabled={isRefreshing}
-            className={[
-              'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold shadow-sm transition-all',
-              secondaryButtonClass,
-            ].join(' ')}
-            title="Refresh goals data"
-          >
-            <Icon name="refresh" className={['h-3.5 w-3.5', isRefreshing ? 'animate-spin' : ''].join(' ')} />
-            <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openAchievementModal}
-            className={[
-              'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold shadow-sm transition-all',
-              secondaryButtonClass,
-            ].join(' ')}
-          >
-            <Icon name="cards" className="h-3.5 w-3.5" />
-            <span>Add Achievement</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className={[
-              'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold shadow-sm transition-all',
-              primaryButtonClass,
-            ].join(' ')}
-          >
-            <Icon name="add" className="h-3.5 w-3.5" />
-            <span>Add Goal</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── TOP NAVIGATION TABS (ACTIVE GOALS / ACHIEVED) ── */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800">
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('active')
-            setCategoryFilter('all')
-          }}
-          className={[
-            'flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-all',
-            activeTab === 'active'
-              ? 'border-teal-500 text-teal-600 dark:text-teal-400'
-              : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white',
-          ].join(' ')}
-        >
-          <Icon name="ai" className="h-4 w-4" />
-          <span>Active Goals</span>
-          <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-            {activeGoals.length}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setActiveTab('achieved')
-            setCategoryFilter('all')
-          }}
-          className={[
-            'flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-all',
-            activeTab === 'achieved'
-              ? 'border-teal-500 text-teal-600 dark:text-teal-400'
-              : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white',
-          ].join(' ')}
-        >
-          <Icon name="paid" className="h-4 w-4" />
-          <span>Achieved Milestones</span>
-          <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-            {achievedGoals.length}
-          </span>
-        </button>
       </div>
 
       {/* ── ROW 1: HERO VALUATION DECK & HEALTH ALLOCATION ── */}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
         {/* Left Hero Card */}
-        <div className={CARD_CONTAINER}>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-5 dark:border-slate-800">
-            <div>
-              <div className={LABEL}>
-                {activeTab === 'active'
-                  ? 'Active Goals Funding Trajectory'
-                  : 'Total Capital Deployed on Achieved Milestones'}
-              </div>
-              <div className="mt-1 flex items-baseline gap-3">
-                <span className="font-mono text-3xl font-bold tabular-nums tracking-[-0.02em] text-slate-900 dark:text-white sm:text-4xl">
-                  {summaryLoading ? (
-                    '—'
-                  ) : activeTab === 'active' ? (
-                    <PrivateValue value={formatMoney(totalSaved)} mask="••••••" hideColor />
-                  ) : (
-                    <PrivateValue value={formatMoney(toNumber(summary?.total_achieved_amount))} mask="••••••" hideColor />
+        <div className={`${CARD_CONTAINER} p-6 sm:p-7 flex flex-col justify-between`}>
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-5 dark:border-slate-800">
+              <div className="space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
+                  <span className={LABEL}>
+                    {activeTab === 'active'
+                      ? 'Capital Funding Trajectory'
+                      : 'Total Capital Deployed on Achieved Milestones'}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <span className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums">
+                    {summaryLoading ? (
+                      '—'
+                    ) : activeTab === 'active' ? (
+                      <PrivateValue value={formatINR(totalSaved)} mask="₹••••••" hideColor />
+                    ) : (
+                      <PrivateValue value={formatINR(toNumber(summary?.total_achieved_amount))} mask="₹••••••" hideColor />
+                    )}
+                  </span>
+                  <span
+                    className={[
+                      'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border shadow-sm',
+                      privacyMode
+                        ? 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                        : activeTab === 'active'
+                          ? 'border-teal-500/20 bg-teal-500/10 text-teal-700 dark:text-teal-300'
+                          : 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                    ].join(' ')}
+                  >
+                    {privacyMode ? '•••' : activeTab === 'active' ? `${fundedShare.toFixed(1)}% Funded` : 'Completed'}
+                  </span>
+                  {!privacyMode && (
+                    <span className="text-xs font-semibold text-slate-400 dark:text-slate-500">
+                      ({formatMoney(activeTab === 'active' ? totalSaved : toNumber(summary?.total_achieved_amount))})
+                    </span>
                   )}
-                </span>
-                <span
-                  className={[
-                    'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums',
-                    privacyMode
-                      ? 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                      : activeTab === 'active'
-                        ? 'bg-teal-50 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400'
-                        : 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400',
-                  ].join(' ')}
-                >
-                  {privacyMode ? '•••' : activeTab === 'active' ? `${fundedShare.toFixed(1)}% Funded` : 'Completed'}
-                </span>
+                </div>
+              </div>
+
+              {/* Badges */}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {activeTab === 'active' ? (
+                  <>
+                    <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-800/60 shadow-sm">
+                      <span className="text-slate-400">Total Target: </span>
+                      <span className="font-semibold text-slate-900 dark:text-white">
+                        <PrivateValue value={formatINR(totalTarget)} mask="••••" hideColor />
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-rose-200/80 bg-rose-50/70 px-3.5 py-1.5 text-xs dark:border-rose-500/20 dark:bg-rose-500/10 shadow-sm">
+                      <span className="text-rose-600 dark:text-rose-400 font-medium">Shortfall: </span>
+                      <span className="font-bold text-rose-700 dark:text-rose-300">
+                        <PrivateValue value={formatINR(totalShortfall)} mask="••••" hideColor />
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 px-3.5 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-800/60 shadow-sm">
+                      <span className="text-slate-400">Achieved Count: </span>
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {summary?.achieved_goals_count ?? achievedGoals.length}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border border-teal-200/80 bg-teal-50/70 px-3.5 py-1.5 text-xs dark:border-teal-500/20 dark:bg-teal-500/10 shadow-sm">
+                      <span className="text-teal-600 dark:text-teal-400 font-medium">Big Purchases: </span>
+                      <span className="font-bold text-teal-700 dark:text-teal-300">
+                        {summary?.big_purchases_count ?? 0}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
 
-            {/* Badges */}
-            <div className="flex flex-wrap items-center gap-2">
-              {activeTab === 'active' ? (
-                <>
-                  <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-800/60">
-                    <span className="text-slate-400">Total Target: </span>
-                    <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                      <PrivateValue value={formatMoney(totalTarget)} mask="••••" hideColor />
+            {/* Progress Track for Active Tab */}
+            {activeTab === 'active' ? (
+              <div className="mt-6 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">Funding Progress</span>
+                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                    {totalTarget > 0 ? `${fundedShare.toFixed(1)}% Saved · ${shortfallShare.toFixed(1)}% Shortfall` : '—'}
+                  </span>
+                </div>
+                <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800 p-0.5">
+                  <div
+                    style={{ width: `${fundedShare}%` }}
+                    className="h-full rounded-full bg-gradient-to-r from-teal-500 to-emerald-400 shadow-sm transition-all duration-500"
+                    title={`Saved: ${fundedShare.toFixed(1)}%`}
+                  />
+                  <div
+                    style={{ width: `${shortfallShare}%` }}
+                    className="h-full rounded-full bg-transparent transition-all duration-500"
+                    title={`Shortfall: ${shortfallShare.toFixed(1)}%`}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-teal-500" />
+                    <span>Capital Saved:</span>
+                    <span className="font-bold text-slate-800 dark:text-slate-200">
+                      <PrivateValue value={formatINR(totalSaved)} mask="••••" hideColor />
                     </span>
+                    <span className="text-[11px] text-slate-400">({fundedShare.toFixed(1)}%)</span>
                   </div>
-                  <div className="rounded-xl border border-rose-100 bg-rose-50/60 px-3 py-1.5 text-xs dark:border-rose-500/20 dark:bg-rose-500/10">
-                    <span className="text-rose-600 dark:text-rose-400">Shortfall: </span>
-                    <span className="font-mono font-bold text-rose-700 dark:text-rose-300">
-                      <PrivateValue value={formatMoney(totalShortfall)} mask="••••" hideColor />
+                  <div className="flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-rose-500" />
+                    <span>Remaining Shortfall:</span>
+                    <span className="font-bold text-rose-600 dark:text-rose-400">
+                      <PrivateValue value={formatINR(totalShortfall)} mask="••••" hideColor />
                     </span>
+                    <span className="text-[11px] text-slate-400">({shortfallShare.toFixed(1)}%)</span>
                   </div>
-                </>
-              ) : (
-                <>
-                  <div className="rounded-xl border border-slate-100 bg-slate-50/80 px-3 py-1.5 text-xs dark:border-slate-800 dark:bg-slate-800/60">
-                    <span className="text-slate-400">Achieved Count: </span>
-                    <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                      {summary?.achieved_goals_count ?? achievedGoals.length}
-                    </span>
-                  </div>
-                  <div className="rounded-xl border border-teal-100 bg-teal-50/60 px-3 py-1.5 text-xs dark:border-teal-500/20 dark:bg-teal-500/10">
-                    <span className="text-teal-600 dark:text-teal-400">Big Purchases: </span>
-                    <span className="font-mono font-bold text-teal-700 dark:text-teal-300">
-                      {summary?.big_purchases_count ?? 0}
-                    </span>
-                  </div>
-                </>
-              )}
-            </div>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-6 flex items-center gap-3 rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4 text-xs text-emerald-800 dark:text-emerald-300">
+                <Trophy className="h-5 w-5 shrink-0 text-emerald-500" />
+                <span>
+                  Achievements chronicle completed milestones and verified asset purchases across banks, cards, and liquid funds.
+                </span>
+              </div>
+            )}
           </div>
 
-          {/* Progress Track for Active Tab */}
-          {activeTab === 'active' ? (
-            <div className="mt-5 space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-slate-500 dark:text-slate-400">Capital Funding Trajectory</span>
-                <span className="font-mono text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  {totalTarget > 0 ? `${fundedShare.toFixed(1)}% Saved · ${shortfallShare.toFixed(1)}% Shortfall` : '—'}
-                </span>
-              </div>
-              <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                <div
-                  style={{ width: `${fundedShare}%` }}
-                  className="bg-teal-500 transition-all duration-500"
-                  title={`Saved: ${fundedShare.toFixed(1)}%`}
-                />
-                <div
-                  style={{ width: `${shortfallShare}%` }}
-                  className="bg-slate-300 dark:bg-slate-700 transition-all duration-500"
-                  title={`Shortfall: ${shortfallShare.toFixed(1)}%`}
-                />
-              </div>
-              <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-500 dark:text-slate-400">
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-teal-500" />
-                  <span>Capital Saved:</span>
-                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                    <PrivateValue value={formatMoney(totalSaved)} mask="••••" hideColor />
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-slate-400 dark:bg-slate-600" />
-                  <span>Remaining Shortfall:</span>
-                  <span className="font-mono font-semibold text-rose-600 dark:text-rose-400">
-                    <PrivateValue value={formatMoney(totalShortfall)} mask="••••" hideColor />
-                  </span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-5 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 text-xs text-emerald-800 dark:border-emerald-500/20 dark:bg-emerald-500/10 dark:text-emerald-300">
-              Achievements chronicle completed milestones and verified asset purchases across banks, cards, and liquid funds.
-            </div>
-          )}
-
           {/* 3 Metric Summary Banner */}
-          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-5">
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:gap-4.5 pt-4 border-t border-slate-100 dark:border-slate-800">
             {activeTab === 'active' ? (
               <>
                 <div className={INNER_TILE}>
                   <div className={LABEL}>Total Target Capital</div>
-                  <div className="mt-2 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-white sm:text-lg">
+                  <div className="mt-2 text-lg sm:text-xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">
                     <PrivateValue value={formatINR(totalTarget)} mask="••••" hideColor />
                   </div>
-                  <div className="mt-1 text-xs font-medium text-slate-400">Combined across active targets</div>
+                  <div className="mt-1 text-xs text-slate-400">Combined across active targets</div>
                 </div>
 
                 <div className={INNER_TILE}>
                   <div className={LABEL}>Monthly Savings Needed</div>
-                  <div className="mt-2 font-mono text-base font-semibold tabular-nums text-teal-600 dark:text-teal-400 sm:text-lg">
-                    <PrivateValue value={formatINR(monthlyRunRate)} mask="••••" hideColor />
+                  <div className="mt-2 text-lg sm:text-xl font-bold tracking-tight tabular-nums text-teal-600 dark:text-teal-400">
+                    <PrivateValue value={`${formatINR(monthlyRunRate)}/mo`} mask="••••" hideColor />
                   </div>
-                  <div className="mt-1 text-xs font-medium text-slate-400">Required monthly run-rate</div>
+                  <div className="mt-1 text-xs text-slate-400">Required monthly run-rate</div>
                 </div>
 
                 <div className={INNER_TILE}>
                   <div className={LABEL}>Average Progress</div>
-                  <div className="mt-2 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-white sm:text-lg">
+                  <div className="mt-2 text-lg sm:text-xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">
                     <PrivateValue value={formatPct(avgProgress)} mask="••••" hideColor />
                   </div>
-                  <div className="mt-1 text-xs font-medium text-slate-400">Average goal progression</div>
+                  <div className="mt-1 text-xs text-slate-400">Average goal progression</div>
                 </div>
               </>
             ) : (
               <>
                 <div className={INNER_TILE}>
                   <div className={LABEL}>This Year Achieved</div>
-                  <div className="mt-2 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-white sm:text-lg">
+                  <div className="mt-2 text-lg sm:text-xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">
                     <PrivateValue value={formatINR(toNumber(summary?.this_year_achieved_amount))} mask="••••" hideColor />
                   </div>
-                  <div className="mt-1 text-xs font-medium text-slate-400">Completed in current year</div>
+                  <div className="mt-1 text-xs text-slate-400">Completed in current year</div>
                 </div>
 
                 <div className={INNER_TILE}>
                   <div className={LABEL}>Average Purchase</div>
-                  <div className="mt-2 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-white sm:text-lg">
+                  <div className="mt-2 text-lg sm:text-xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">
                     <PrivateValue value={formatINR(toNumber(summary?.average_achieved_amount))} mask="••••" hideColor />
                   </div>
-                  <div className="mt-1 text-xs font-medium text-slate-400">Mean milestone valuation</div>
+                  <div className="mt-1 text-xs text-slate-400">Mean milestone valuation</div>
                 </div>
 
                 <div className={INNER_TILE}>
                   <div className={LABEL}>Big Purchases (&gt;₹20k)</div>
-                  <div className="mt-2 font-mono text-base font-semibold tabular-nums text-slate-900 dark:text-white sm:text-lg">
+                  <div className="mt-2 text-lg sm:text-xl font-bold tracking-tight tabular-nums text-slate-900 dark:text-white">
                     {summary?.big_purchases_count ?? 0}
                   </div>
-                  <div className="mt-1 text-xs font-medium text-slate-400">High-value capital outflows</div>
+                  <div className="mt-1 text-xs text-slate-400">High-value capital outflows</div>
                 </div>
               </>
             )}
@@ -1095,95 +1188,116 @@ export default function GoalsPage() {
         </div>
 
         {/* Right Card: Health & Guidance */}
-        <div className={CARD_CONTAINER}>
-          <div className="flex items-center gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
-            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-teal-500/15 text-teal-600 dark:text-teal-400">
-              <Icon name="reports" className="h-5 w-5" />
-            </span>
-            <div>
-              <h2 className="text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
-                {activeTab === 'active' ? 'Health & Status Breakdown' : 'Milestone Summary'}
-              </h2>
-              <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
-                {activeTab === 'active'
-                  ? 'Pacing and funding status across all goals'
-                  : 'Tracking your accomplished milestones'}
-              </p>
+        <div className={`${CARD_CONTAINER} p-6 sm:p-7 flex flex-col justify-between`}>
+          <div>
+            <div className="flex items-center gap-3.5 border-b border-slate-100 pb-4 dark:border-slate-800">
+              <div className="grid h-11 w-11 place-items-center rounded-2xl border border-teal-500/20 bg-teal-500/10 text-teal-600 dark:text-teal-400 shadow-sm">
+                <ShieldCheck className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+                  {activeTab === 'active' ? 'Health & Pacing Intelligence' : 'Milestone Summary'}
+                </h2>
+                <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                  {activeTab === 'active'
+                    ? 'Pacing and funding status across all goals'
+                    : 'Tracking your accomplished milestones'}
+                </p>
+              </div>
             </div>
+
+            {activeTab === 'active' ? (
+              <div className="mt-5 space-y-4">
+                {/* 2x2 Health Status Tiles */}
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-emerald-700 dark:text-emerald-300">Completed</span>
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                    </div>
+                    <div className="mt-2 text-xl font-bold text-slate-900 dark:text-white">
+                      {summary?.status_counts?.completed ?? 0}
+                      <span className="ml-1 text-xs font-normal text-slate-400">goals</span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-sky-500/20 bg-sky-500/5 p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-sky-700 dark:text-sky-300">On Track</span>
+                      <Target className="h-4 w-4 text-sky-500" />
+                    </div>
+                    <div className="mt-2 text-xl font-bold text-slate-900 dark:text-white">
+                      {summary?.status_counts?.on_track ?? 0}
+                      <span className="ml-1 text-xs font-normal text-slate-400">goals</span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-amber-700 dark:text-amber-300">Watch</span>
+                      <Clock className="h-4 w-4 text-amber-500" />
+                    </div>
+                    <div className="mt-2 text-xl font-bold text-slate-900 dark:text-white">
+                      {summary?.status_counts?.watch ?? 0}
+                      <span className="ml-1 text-xs font-normal text-slate-400">goals</span>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-rose-700 dark:text-rose-300">Behind</span>
+                      <AlertTriangle className="h-4 w-4 text-rose-500" />
+                    </div>
+                    <div className="mt-2 text-xl font-bold text-slate-900 dark:text-white">
+                      {summary?.status_counts?.behind ?? 0}
+                      <span className="ml-1 text-xs font-normal text-slate-400">goals</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Financial Run-rate Advice Box */}
+                <div className="rounded-2xl border border-teal-500/25 bg-gradient-to-br from-teal-500/10 via-emerald-500/5 to-transparent p-4.5 shadow-sm">
+                  <div className="flex items-start gap-3">
+                    <Sparkles className="mt-0.5 h-4.5 w-4.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                    <div className="text-xs space-y-1">
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        Discipline & Allocation Strategy
+                      </div>
+                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                        {monthlyRunRate > 0
+                          ? `Saving ${formatMoney(monthlyRunRate)}/month into dedicated liquid funds or linked accounts ensures all active deadlines are met on time.`
+                          : 'Review upcoming target dates and link dedicated savings or bank accounts to track automated funding progress.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4.5 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+                  <div className="font-bold text-slate-900 dark:text-white">Recent Achievement</div>
+                  <div className="mt-1.5 text-slate-600 dark:text-slate-300">
+                    {summary?.recent_achieved_goal ? (
+                      <>
+                        <span className="font-semibold text-slate-900 dark:text-white">
+                          {summary.recent_achieved_goal.name}
+                        </span>{' '}
+                        — <PrivateValue value={formatINR(toNumber(summary.recent_achieved_goal.final_amount))} mask="••••" hideColor /> on{' '}
+                        {formatDate(summary.recent_achieved_goal.achieved_date)}
+                      </>
+                    ) : (
+                      'Track purchases as you achieve them to build a log of personal wealth accomplishments.'
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-
-          {activeTab === 'active' ? (
-            <div className="mt-5 space-y-3.5">
-              {healthBreakdown.map((item) => (
-                <div key={item.key} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: item.color }} />
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">{item.label}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-semibold text-slate-900 dark:text-white">
-                        {item.count} {item.count === 1 ? 'target' : 'targets'}
-                      </span>
-                      <span className="w-12 text-right font-mono text-[11px] font-medium text-slate-400">
-                        {item.pct.toFixed(0)}%
-                      </span>
-                    </div>
-                  </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                    <div
-                      className="h-full rounded-full transition-all duration-500"
-                      style={{
-                        width: `${item.pct}%`,
-                        backgroundColor: item.color,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-
-              {/* Financial Run-rate Advice Box */}
-              <div className="mt-6 rounded-2xl border border-teal-100 bg-teal-50/70 p-4 dark:border-teal-500/20 dark:bg-teal-500/10">
-                <div className="flex items-start gap-2.5">
-                  <Icon name="shield" className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
-                  <div className="text-xs">
-                    <span className="font-semibold text-teal-900 dark:text-teal-200">
-                      Discipline & Allocation Strategy:
-                    </span>{' '}
-                    <span className="text-teal-700/90 dark:text-teal-300/80">
-                      {monthlyRunRate > 0
-                        ? `Saving ${formatMoney(monthlyRunRate)}/month into dedicated liquid funds or linked accounts ensures all active deadlines are met on time.`
-                        : 'Review upcoming target dates and link dedicated savings or bank accounts to track automated funding progress.'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-5 space-y-4">
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 text-xs dark:border-slate-800/60 dark:bg-slate-800/40">
-                <div className="font-semibold text-slate-900 dark:text-white">Recent Achievement</div>
-                <div className="mt-1 text-slate-500 dark:text-slate-400">
-                  {summary?.recent_achieved_goal ? (
-                    <>
-                      <span className="font-medium text-slate-800 dark:text-slate-200">
-                        {summary.recent_achieved_goal.name}
-                      </span>{' '}
-                      — <PrivateValue value={formatMoney(toNumber(summary.recent_achieved_goal.final_amount))} mask="••••" hideColor /> on{' '}
-                      {formatDate(summary.recent_achieved_goal.achieved_date)}
-                    </>
-                  ) : (
-                    'Track purchases as you achieve them to build a log of personal wealth accomplishments.'
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
         </div>
       </div>
 
       {/* ── ROW 2: GOALS EXPLORER & MANAGEMENT ── */}
-      <div className={CARD_CONTAINER}>
+      <div className={`${CARD_CONTAINER} p-6 sm:p-7 space-y-6`}>
         {/* Controls Toolbar: Search, Filter Tabs, Sort & View Mode */}
         <div className="flex flex-col gap-4 border-b border-slate-100 pb-5 dark:border-slate-800 lg:flex-row lg:items-center lg:justify-between">
           {/* Left: Category Filter Pills */}
@@ -1192,9 +1306,9 @@ export default function GoalsPage() {
               type="button"
               onClick={() => setCategoryFilter('all')}
               className={[
-                'rounded-xl px-3 py-1.5 text-xs font-semibold transition-all',
+                'rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all',
                 categoryFilter === 'all'
-                  ? 'bg-teal-500 text-white shadow-sm'
+                  ? 'bg-gradient-to-r from-teal-500 to-emerald-600 text-white shadow-sm'
                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
               ].join(' ')}
             >
@@ -1209,9 +1323,9 @@ export default function GoalsPage() {
                   type="button"
                   onClick={() => setCategoryFilter(opt.value)}
                   className={[
-                    'rounded-xl px-3 py-1.5 text-xs font-semibold transition-all',
+                    'rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all',
                     categoryFilter === opt.value
-                      ? 'bg-teal-500 text-white shadow-sm'
+                      ? 'bg-gradient-to-r from-teal-500 to-emerald-600 text-white shadow-sm'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
                   ].join(' ')}
                 >
@@ -1224,14 +1338,14 @@ export default function GoalsPage() {
           {/* Right: Search, Status Filter, Sort & View Mode */}
           <div className="flex flex-wrap items-center gap-2.5">
             {/* Search Input */}
-            <div className="relative min-w-44 sm:min-w-56">
-              <Icon name="search" className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <div className="relative min-w-44 sm:min-w-64">
+              <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 placeholder="Search target name, notes..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-9 pr-3 py-1.5 text-xs text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-teal-500 focus:bg-white dark:border-slate-800 dark:bg-slate-800/60 dark:text-white dark:focus:border-teal-400 dark:focus:bg-slate-900"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/80 pl-9 pr-8 py-2 text-xs text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-teal-500 focus:bg-white dark:border-slate-800 dark:bg-slate-800/60 dark:text-white dark:focus:border-teal-400 dark:focus:bg-slate-900"
               />
               {searchTerm && (
                 <button
@@ -1239,7 +1353,7 @@ export default function GoalsPage() {
                   onClick={() => setSearchTerm('')}
                   className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                 >
-                  <Icon name="close" className="h-3 w-3" />
+                  <X className="h-3 w-3" />
                 </button>
               )}
             </div>
@@ -1250,7 +1364,7 @@ export default function GoalsPage() {
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 aria-label="Filter by status"
-                className="rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none transition-all focus:border-teal-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:focus:border-teal-400"
+                className="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-medium text-slate-700 outline-none transition-all focus:border-teal-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:focus:border-teal-400"
               >
                 <option value="all">All Statuses</option>
                 <option value="on_track">On Track</option>
@@ -1265,7 +1379,7 @@ export default function GoalsPage() {
               value={sortOption}
               onChange={(e) => setSortOption(e.target.value as SortOption)}
               aria-label="Sort goals"
-              className="rounded-xl border border-slate-200 bg-slate-50/80 px-2.5 py-1.5 text-xs font-medium text-slate-700 outline-none transition-all focus:border-teal-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:focus:border-teal-400"
+              className="rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-xs font-medium text-slate-700 outline-none transition-all focus:border-teal-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300 dark:focus:border-teal-400"
             >
               <option value="progress_desc">Highest Progress %</option>
               <option value="progress_asc">Lowest Progress %</option>
@@ -1287,7 +1401,7 @@ export default function GoalsPage() {
                 ].join(' ')}
                 title="Grid Cards View"
               >
-                <Icon name="dashboard" className="h-3.5 w-3.5" />
+                <LayoutGrid className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -1300,17 +1414,17 @@ export default function GoalsPage() {
                 ].join(' ')}
                 title="Table Ledger View"
               >
-                <Icon name="reports" className="h-3.5 w-3.5" />
+                <TableIcon className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
         </div>
 
         {/* Content Body */}
-        <div className="pt-6">
+        <div>
           {loading ? (
             <div className="py-16 text-center">
-              <Icon name="refresh" className="mx-auto h-6 w-6 animate-spin text-teal-500" />
+              <RefreshCw className="mx-auto h-7 w-7 animate-spin text-teal-500" />
               <div className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">
                 Loading financial goals…
               </div>
@@ -1322,13 +1436,13 @@ export default function GoalsPage() {
             </div>
           ) : (activeTab === 'active' ? activeGoals : achievedGoals).length === 0 ? (
             <div className="py-16 text-center">
-              <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400">
-                <Icon name={activeTab === 'active' ? 'ai' : 'paid'} className="h-6 w-6" />
+              <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
+                {activeTab === 'active' ? <Target className="h-7 w-7" /> : <Trophy className="h-7 w-7 text-amber-500" />}
               </div>
-              <div className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
+              <div className="mt-4 text-base font-bold text-slate-900 dark:text-white">
                 {activeTab === 'active' ? 'No active financial goals yet' : 'No achievements recorded yet'}
               </div>
-              <div className="mx-auto mt-1 max-w-md text-xs text-slate-400">
+              <div className="mx-auto mt-1.5 max-w-md text-xs text-slate-400">
                 {activeTab === 'active'
                   ? 'Create targets for your Emergency Fund, vehicle purchase, travel, or retirement to monitor funding pace.'
                   : 'Record big purchases and fulfilled milestones to celebrate your wealth progress.'}
@@ -1336,10 +1450,10 @@ export default function GoalsPage() {
               <button
                 type="button"
                 onClick={activeTab === 'active' ? openCreateModal : openAchievementModal}
-                className={['mt-5', primaryButtonClass].join(' ')}
+                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-teal-500 to-emerald-600 px-4.5 py-2 text-xs font-semibold text-white shadow-sm hover:from-teal-400 hover:to-emerald-500 transition active:scale-95"
               >
-                <Icon name="add" className="h-4 w-4" />
-                {activeTab === 'active' ? 'Add Your First Goal' : 'Record Achievement'}
+                <Plus className="h-4 w-4" />
+                <span>{activeTab === 'active' ? 'Add Your First Goal' : 'Record Achievement'}</span>
               </button>
             </div>
           ) : sortedGoals.length === 0 ? (
@@ -1348,7 +1462,7 @@ export default function GoalsPage() {
             </div>
           ) : viewMode === 'cards' ? (
             /* ── VIEW MODE: CARDS GRID ── */
-            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-2 2xl:grid-cols-3 gap-6">
               {sortedGoals.map((goal) => {
                 const isAchieved = goal.status === 'achieved'
 
@@ -1359,25 +1473,28 @@ export default function GoalsPage() {
                   return (
                     <article
                       key={goal.id}
-                      className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-slate-700/80 hover:shadow-md sm:p-7"
+                      className="relative flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-7 shadow-sm hover:shadow-xl hover:border-emerald-500/30 dark:border-slate-800/80 dark:bg-slate-900/90 dark:hover:border-slate-700/80 transition-all duration-300 overflow-hidden group"
                     >
+                      {/* Emerald celebration top accent */}
+                      <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-400" />
+
                       <div>
                         {/* Header */}
                         <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
-                              <Icon name="paid" className="h-5 w-5" />
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/15 to-teal-500/10 text-emerald-600 dark:text-emerald-400 shadow-sm">
+                              <Trophy className="h-6 w-6 text-amber-500" />
                             </div>
-                            <div className="min-w-0">
-                              <h3 className="truncate text-base font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
+                            <div className="min-w-0 space-y-1">
+                              <h3 className="truncate text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
                                 {goal.name}
                               </h3>
-                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                   {achievementTypeLabel(goal.achievement_type)}
                                 </span>
                                 {goal.is_big_purchase && (
-                                  <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-300">
+                                  <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-300 border border-amber-500/20">
                                     Big Purchase
                                   </span>
                                 )}
@@ -1385,51 +1502,60 @@ export default function GoalsPage() {
                             </div>
                           </div>
 
-                          <span className="inline-flex shrink-0 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-300 border border-emerald-500/25">
+                          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 shadow-sm">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
                             Achieved
                           </span>
                         </div>
 
-                        {/* Paid Amount */}
-                        <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800/60 dark:bg-slate-800/40">
+                        {/* Paid Amount Box */}
+                        <div className="mt-5 rounded-2xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-800/40 p-5">
                           <div className="flex items-center justify-between">
-                            <span className={LABEL}>Total Paid</span>
+                            <span className={LABEL}>Total Capital Deployed</span>
                             <span
                               className={[
-                                'inline-flex items-center gap-1 font-mono text-[11px] font-semibold',
+                                'inline-flex items-center gap-1 text-xs font-bold tabular-nums',
                                 isSaved ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
                               ].join(' ')}
                             >
                               {isSaved ? 'Saved ' : 'Overspent '}
-                              <PrivateValue value={formatMoney(Math.abs(variance))} mask="••••" hideColor />
+                              <PrivateValue value={formatINR(Math.abs(variance))} mask="••••" hideColor />
                             </span>
                           </div>
-                          <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-white sm:text-3xl">
-                            <PrivateValue value={formatMoney(toNumber(goal.final_amount))} mask="••••••" hideColor />
+                          <div className="mt-1">
+                            <PrivateValue
+                              value={formatINR(toNumber(goal.final_amount))}
+                              mask="₹••••••"
+                              hideColor
+                              className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums"
+                            />
+                            <span className="ml-2 text-xs font-semibold text-slate-400">
+                              ({formatMoney(toNumber(goal.final_amount))})
+                            </span>
                           </div>
                         </div>
 
-                        {/* 4-Tile Grid */}
-                        <div className="mt-4 grid grid-cols-2 gap-3">
-                          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800/60 dark:bg-slate-800/30">
+                        {/* 4-Item Spec Grid (2x2) */}
+                        <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-slate-800/60 dark:bg-slate-800/30">
                             <div className={LABEL}>Date Achieved</div>
                             <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
                               {formatDate(goal.achieved_date)}
                             </div>
                           </div>
-                          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800/60 dark:bg-slate-800/30">
+                          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-slate-800/60 dark:bg-slate-800/30">
                             <div className={LABEL}>Payment Source</div>
                             <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
                               {paymentSourceLabel(goal.payment_source)}
                             </div>
                           </div>
-                          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800/60 dark:bg-slate-800/30">
+                          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-slate-800/60 dark:bg-slate-800/30">
                             <div className={LABEL}>Planned Target</div>
-                            <div className="mt-1 font-mono text-xs font-semibold text-slate-900 dark:text-white">
-                              <PrivateValue value={formatMoney(toNumber(goal.target_amount))} mask="••••" hideColor />
+                            <div className="mt-1 text-xs font-bold text-slate-900 dark:text-white tabular-nums">
+                              <PrivateValue value={formatINR(toNumber(goal.target_amount))} mask="••••" hideColor />
                             </div>
                           </div>
-                          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800/60 dark:bg-slate-800/30">
+                          <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-slate-800/60 dark:bg-slate-800/30">
                             <div className={LABEL}>Category</div>
                             <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
                               {goalTypeLabel(goal.goal_type)}
@@ -1438,29 +1564,29 @@ export default function GoalsPage() {
                         </div>
 
                         {(goal.purchase_notes || goal.notes) && (
-                          <div className="mt-3 text-xs italic text-slate-400">
+                          <div className="mt-3.5 rounded-xl border border-slate-100 bg-slate-50/50 px-3.5 py-2 text-xs italic text-slate-500 dark:border-slate-800/50 dark:bg-slate-800/20 dark:text-slate-400">
                             &ldquo;{goal.purchase_notes || goal.notes}&rdquo;
                           </div>
                         )}
                       </div>
 
                       {/* Footer Actions */}
-                      <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-100 pt-4 text-xs text-slate-500 dark:border-slate-800">
+                      <div className="mt-5 flex items-center justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
                         <button
                           type="button"
                           onClick={() => openEditModal(goal)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white transition active:scale-95 shadow-sm"
                           title="Edit"
                         >
-                          <Icon name="edit" className="h-3.5 w-3.5" />
+                          <Pencil className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleDelete(goal)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-rose-200 text-rose-500 transition-colors hover:bg-rose-50 dark:border-rose-500/20 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200/80 bg-rose-50/30 text-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-400 dark:hover:bg-rose-500/20 transition active:scale-95 shadow-sm"
                           title="Delete"
                         >
-                          <Icon name="remove" className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </article>
@@ -1476,38 +1602,57 @@ export default function GoalsPage() {
                 return (
                   <article
                     key={goal.id}
-                    className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-slate-700/80 hover:shadow-md sm:p-7"
+                    className="relative flex flex-col justify-between rounded-3xl border border-slate-200/80 bg-white p-6 sm:p-7 shadow-sm hover:shadow-xl hover:border-slate-300 dark:border-slate-800/80 dark:bg-slate-900/90 dark:hover:border-slate-700/80 transition-all duration-300 overflow-hidden group"
                   >
+                    {/* Top status accent gradient line */}
+                    <div
+                      className={[
+                        'absolute top-0 left-0 right-0 h-1',
+                        goal.progress_status === 'completed' || progress >= 100
+                          ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                          : goal.progress_status === 'on_track'
+                            ? 'bg-gradient-to-r from-teal-500 to-cyan-400'
+                            : goal.progress_status === 'watch'
+                              ? 'bg-gradient-to-r from-amber-500 to-yellow-400'
+                              : 'bg-gradient-to-r from-rose-500 to-pink-500',
+                      ].join(' ')}
+                    />
+
                     <div>
                       {/* Card Header: Category Icon, Name, Priority & Progress State */}
                       <div className="flex items-start justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-teal-500/10 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400">
-                            <Icon name={goalTypeIcon(goal.goal_type)} className="h-5 w-5" />
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div
+                            className={[
+                              'grid h-12 w-12 shrink-0 place-items-center rounded-2xl border shadow-sm transition-transform group-hover:scale-105',
+                              getCategoryGradient(goal.goal_type),
+                            ].join(' ')}
+                          >
+                            {renderGoalIcon(goal.goal_type, 'h-6 w-6')}
                           </div>
-                          <div className="min-w-0">
-                            <h3 className="truncate text-base font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
+                          <div className="min-w-0 space-y-1">
+                            <h3 className="truncate text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white">
                               {goal.name}
                             </h3>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                 {goalTypeLabel(goal.goal_type)}
                               </span>
                               <span
                                 className={[
-                                  'rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize',
+                                  'rounded-md px-2 py-0.5 text-[11px] font-semibold capitalize border',
                                   priorityBadgeClasses(goal.priority),
                                 ].join(' ')}
                               >
                                 {goal.priority ?? 'medium'}
                               </span>
                               {goal.is_emi && (
-                                <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-600 dark:text-sky-300">
+                                <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-300 border border-sky-500/20">
                                   EMI
                                 </span>
                               )}
                               {goal.status === 'paused' && (
-                                <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-300">
+                                <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-300 border border-amber-500/20">
                                   Paused
                                 </span>
                               )}
@@ -1517,111 +1662,158 @@ export default function GoalsPage() {
 
                         <span
                           className={[
-                            'inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold',
+                            'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border shadow-sm',
                             progressMeta.chip,
                           ].join(' ')}
                         >
+                          <span
+                            className="h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: progressMeta.barColor }}
+                          />
                           {progressMeta.label}
                         </span>
                       </div>
 
                       {/* Current Saved vs Target Valuation Hero */}
-                      <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800/60 dark:bg-slate-800/40">
-                        <div className="flex items-center justify-between">
-                          <span className={LABEL}>Current Saved</span>
-                          <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                            Target: <PrivateValue value={formatMoney(toNumber(goal.target_amount))} mask="••••" hideColor />
-                          </span>
-                        </div>
-                        <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-white sm:text-3xl">
-                          <PrivateValue value={formatMoney(toNumber(goal.resolved_current_amount))} mask="••••••" hideColor />
+                      <div className="mt-5 rounded-2xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-800/40 p-5 space-y-3.5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <span className={LABEL}>Current Capital Saved</span>
+                            <div className="mt-1">
+                              <PrivateValue
+                                value={formatINR(toNumber(goal.resolved_current_amount))}
+                                mask="₹••••••"
+                                hideColor
+                                className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-white tabular-nums"
+                              />
+                              <span className="ml-2 text-xs font-semibold text-slate-400">
+                                ({formatMoney(toNumber(goal.resolved_current_amount))})
+                              </span>
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <span className={LABEL}>Target Amount</span>
+                            <div className="mt-1">
+                              <PrivateValue
+                                value={formatINR(toNumber(goal.target_amount))}
+                                mask="₹••••"
+                                hideColor
+                                className="text-base sm:text-lg font-semibold text-slate-700 dark:text-slate-300 tabular-nums"
+                              />
+                            </div>
+                          </div>
                         </div>
 
                         {/* Progress Bar with Percentage and Shortfall Notice */}
-                        <div className="mt-3.5 space-y-1.5">
+                        <div className="space-y-1.5">
                           <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold text-slate-700 dark:text-slate-300">
-                              <PrivateValue value={formatPct(progress)} mask="••••" hideColor /> funded
+                            <span className="font-bold text-slate-800 dark:text-slate-200">
+                              <PrivateValue value={formatPct(progress)} mask="•••" hideColor /> funded
                             </span>
-                            <span className="font-mono text-[11px] text-slate-400">
+                            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                               {isComplete
-                                ? 'Fully Funded 🎉'
-                                : `${formatMoney(toNumber(goal.shortfall_amount))} remaining`}
+                                ? 'Target Fully Funded 🎉'
+                                : `${formatINR(toNumber(goal.shortfall_amount))} remaining`}
                             </span>
                           </div>
-                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700">
+                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700/80">
                             <div
-                              style={{ width: `${progress}%`, backgroundColor: progressMeta.barColor }}
-                              className="h-full rounded-full transition-all duration-500"
+                              style={{ width: `${progress}%` }}
+                              className={[
+                                'h-full rounded-full transition-all duration-500',
+                                goal.progress_status === 'completed' || progress >= 100
+                                  ? 'bg-gradient-to-r from-emerald-500 to-teal-400'
+                                  : goal.progress_status === 'on_track'
+                                    ? 'bg-gradient-to-r from-teal-500 to-cyan-400'
+                                    : goal.progress_status === 'watch'
+                                      ? 'bg-gradient-to-r from-amber-500 to-yellow-400'
+                                      : 'bg-gradient-to-r from-rose-500 to-pink-500',
+                              ].join(' ')}
                             />
                           </div>
                         </div>
                       </div>
 
-                      {/* 4-Tile Key Metrics Grid */}
-                      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                        <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800/60 dark:bg-slate-800/30">
-                          <div className={LABEL}>Shortfall</div>
-                          <div className="mt-1 font-mono text-xs font-semibold text-rose-600 dark:text-rose-400">
-                            <PrivateValue value={formatMoney(toNumber(goal.shortfall_amount))} mask="••••" hideColor />
+                      {/* 4-Tile Key Metrics Grid (2x2 - Spacious and NEVER Truncated) */}
+                      <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-slate-800/60 dark:bg-slate-800/30">
+                          <div className="flex items-center justify-between">
+                            <span className={LABEL}>Remaining Gap</span>
+                            <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                          </div>
+                          <div className="mt-1 text-sm font-bold text-rose-600 dark:text-rose-400 tabular-nums">
+                            <PrivateValue value={formatINR(toNumber(goal.shortfall_amount))} mask="••••" hideColor />
                           </div>
                         </div>
 
-                        <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800/60 dark:bg-slate-800/30">
-                          <div className={LABEL}>Monthly Saving</div>
-                          <div className="mt-1 font-mono text-xs font-semibold text-teal-600 dark:text-teal-400">
+                        <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-slate-800/60 dark:bg-slate-800/30">
+                          <div className="flex items-center justify-between">
+                            <span className={LABEL}>Monthly Needed</span>
+                            <TrendingUp className="h-3.5 w-3.5 text-teal-500" />
+                          </div>
+                          <div className="mt-1 text-sm font-bold text-teal-600 dark:text-teal-400 tabular-nums">
                             {goal.required_monthly_saving == null ? (
                               '—'
                             ) : (
-                              <PrivateValue value={formatMoney(toNumber(goal.required_monthly_saving))} mask="••••" hideColor />
+                              <PrivateValue value={`${formatINR(toNumber(goal.required_monthly_saving))}/mo`} mask="••••" hideColor />
                             )}
                           </div>
                         </div>
 
-                        <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800/60 dark:bg-slate-800/30">
-                          <div className={LABEL}>Target Date</div>
+                        <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-slate-800/60 dark:bg-slate-800/30">
+                          <div className="flex items-center justify-between">
+                            <span className={LABEL}>Target Deadline</span>
+                            <Calendar className="h-3.5 w-3.5 text-slate-400" />
+                          </div>
                           <div className="mt-1 text-xs font-semibold text-slate-900 dark:text-white">
                             {formatDate(goal.target_date)}
                           </div>
-                          {remainingText && <div className="text-[10px] text-slate-400">{remainingText}</div>}
+                          {remainingText && (
+                            <div className="mt-0.5 inline-block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                              {remainingText}
+                            </div>
+                          )}
                         </div>
 
-                        <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800/60 dark:bg-slate-800/30">
-                          <div className={LABEL}>Source</div>
-                          <div className="mt-1 truncate text-xs font-semibold text-slate-900 dark:text-white" title={linkedSourcesSummary(goal)}>
+                        <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-slate-800/60 dark:bg-slate-800/30">
+                          <div className="flex items-center justify-between">
+                            <span className={LABEL}>Funding Source</span>
+                            <Landmark className="h-3.5 w-3.5 text-slate-400" />
+                          </div>
+                          <div
+                            className="mt-1 text-xs font-semibold text-slate-900 dark:text-white break-words line-clamp-2"
+                            title={linkedSourcesSummary(goal)}
+                          >
                             {linkedSourcesSummary(goal)}
                           </div>
                         </div>
                       </div>
 
                       {goal.notes && (
-                        <div className="mt-3 line-clamp-2 text-xs italic text-slate-400">
+                        <div className="mt-3.5 rounded-xl border border-slate-100 bg-slate-50/50 px-3.5 py-2 text-xs italic text-slate-500 dark:border-slate-800/50 dark:bg-slate-800/20 dark:text-slate-400">
                           &ldquo;{goal.notes}&rdquo;
                         </div>
                       )}
                     </div>
 
                     {/* Card Footer Actions */}
-                    <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-500 dark:border-slate-800">
-                      {/* Mark Achieved CTA */}
+                    <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 dark:border-slate-800">
                       {isComplete ? (
                         <button
                           type="button"
                           onClick={() => openMarkAchievedModal(goal)}
-                          className={['inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold', primaryButtonClass].join(' ')}
+                          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:from-emerald-400 hover:to-teal-500 transition active:scale-95"
                         >
-                          <Icon name="paid" className="h-3.5 w-3.5" />
+                          <Trophy className="h-3.5 w-3.5" />
                           <span>Mark Achieved 🎉</span>
                         </button>
                       ) : (
                         <button
                           type="button"
                           onClick={() => openMarkAchievedModal(goal)}
-                          className={[
-                            'inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800',
-                          ].join(' ')}
+                          className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white transition active:scale-95 shadow-sm"
                         >
-                          <Icon name="paid" className="h-3.5 w-3.5 text-slate-400" />
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
                           <span>Mark Achieved</span>
                         </button>
                       )}
@@ -1630,18 +1822,18 @@ export default function GoalsPage() {
                         <button
                           type="button"
                           onClick={() => openEditModal(goal)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition-colors hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white transition active:scale-95 shadow-sm"
                           title={`Edit ${goal.name}`}
                         >
-                          <Icon name="edit" className="h-3.5 w-3.5" />
+                          <Pencil className="h-3.5 w-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => void handleDelete(goal)}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-rose-200 text-rose-500 transition-colors hover:bg-rose-50 dark:border-rose-500/20 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200/80 bg-rose-50/30 text-rose-500 hover:bg-rose-50 hover:text-rose-600 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-400 dark:hover:bg-rose-500/20 transition active:scale-95 shadow-sm"
                           title={`Delete ${goal.name}`}
                         >
-                          <Icon name="remove" className="h-3.5 w-3.5" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
@@ -1678,9 +1870,14 @@ export default function GoalsPage() {
                         className="transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                       >
                         <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2">
-                            <span className="grid h-7 w-7 place-items-center rounded-lg bg-teal-500/10 text-teal-600 dark:bg-teal-500/15 dark:text-teal-400">
-                              <Icon name={goalTypeIcon(goal.goal_type)} className="h-3.5 w-3.5" />
+                          <div className="flex items-center gap-2.5">
+                            <span
+                              className={[
+                                'grid h-8 w-8 place-items-center rounded-xl border shadow-sm',
+                                getCategoryGradient(goal.goal_type),
+                              ].join(' ')}
+                            >
+                              {renderGoalIcon(goal.goal_type, 'h-4 w-4')}
                             </span>
                             <div>
                               <div className="font-semibold text-slate-900 dark:text-white">{goal.name}</div>
@@ -1692,7 +1889,7 @@ export default function GoalsPage() {
                           <div className="flex items-center gap-1.5">
                             <span
                               className={[
-                                'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                                'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold border shadow-sm',
                                 progressMeta.chip,
                               ].join(' ')}
                             >
@@ -1700,7 +1897,7 @@ export default function GoalsPage() {
                             </span>
                             <span
                               className={[
-                                'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize',
+                                'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize border',
                                 priorityBadgeClasses(goal.priority),
                               ].join(' ')}
                             >
@@ -1745,7 +1942,7 @@ export default function GoalsPage() {
                             </div>
                           )}
                         </td>
-                        <td className="max-w-32 truncate px-4 py-3.5 text-slate-500">
+                        <td className="max-w-36 truncate px-4 py-3.5 text-slate-500" title={linkedSourcesSummary(goal)}>
                           {linkedSourcesSummary(goal)}
                         </td>
                         <td className="px-4 py-3.5 text-center">
@@ -1757,7 +1954,7 @@ export default function GoalsPage() {
                                 className="rounded-lg p-1.5 text-teal-600 hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-500/10"
                                 title="Mark Achieved"
                               >
-                                <Icon name="paid" className="h-3.5 w-3.5" />
+                                <CheckCircle2 className="h-3.5 w-3.5" />
                               </button>
                             )}
                             <button
@@ -1766,7 +1963,7 @@ export default function GoalsPage() {
                               className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                               title="Edit"
                             >
-                              <Icon name="edit" className="h-3.5 w-3.5" />
+                              <Pencil className="h-3.5 w-3.5" />
                             </button>
                             <button
                               type="button"
@@ -1774,7 +1971,7 @@ export default function GoalsPage() {
                               className="rounded-lg p-1.5 text-rose-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
                               title="Delete"
                             >
-                              <Icon name="remove" className="h-3.5 w-3.5" />
+                              <Trash2 className="h-3.5 w-3.5" />
                             </button>
                           </div>
                         </td>
