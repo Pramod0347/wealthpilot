@@ -232,7 +232,7 @@ export default function App() {
     goals: {
       title: 'Goals',
       subtitle: 'Track personal financial targets and funding progress',
-      content: <GoalsPage />,
+      content: <GoalsPage onNavigate={(page) => setActivePage(page as PageKey)} />,
     },
     tax: {
       title: 'Tax Center',

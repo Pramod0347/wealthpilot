@@ -144,7 +144,7 @@ const defaultMarkAchievedForm: MarkAchievedFormState = {
 const goalTypeOptions: Array<{ value: FinancialGoal['goal_type']; label: string }> = [
   { value: 'emergency_fund', label: 'Emergency Fund' },
   { value: 'vehicle', label: 'Vehicle' },
-  { value: 'house', label: 'House' },
+  { value: 'house', label: 'House / Home Spends' },
   { value: 'travel', label: 'Travel' },
   { value: 'retirement', label: 'Retirement' },
   { value: 'education', label: 'Education' },
@@ -155,6 +155,7 @@ const linkedSourceOptions: Array<{ value: NonNullable<FinancialGoal['linked_sour
   { value: 'manual', label: 'Manual' },
   { value: 'bank_accounts', label: 'Bank Accounts' },
   { value: 'fixed_savings', label: 'Fixed Savings' },
+  { value: 'home_contributions', label: 'Home Contributions (Transactions)' },
   { value: 'total_networth', label: 'Total Net Worth' },
 ]
 
@@ -368,7 +369,7 @@ function FormField({ label, error, children }: { label: string; error?: string; 
   )
 }
 
-export default function GoalsPage() {
+export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) => void } = {}) {
   const queryClient = useQueryClient()
   const { privacyMode } = usePrivacyMode()
 
@@ -533,6 +534,7 @@ export default function GoalsPage() {
     try {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['goals'] }),
+        queryClient.invalidateQueries({ queryKey: ['homeContributions'] }),
         queryClient.invalidateQueries({ queryKey: queryKeys.financialGoalsSummary }),
         queryClient.invalidateQueries({ queryKey: queryKeys.dashboardSummary }),
         queryClient.invalidateQueries({ queryKey: queryKeys.analyticsSummary }),
@@ -1493,6 +1495,12 @@ export default function GoalsPage() {
                                 <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                                   {achievementTypeLabel(goal.achievement_type)}
                                 </span>
+                                {goal.goal_type === 'house' && (
+                                  <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-300 border border-amber-500/20">
+                                    <Home className="h-3 w-3" />
+                                    Home Spends
+                                  </span>
+                                )}
                                 {goal.is_big_purchase && (
                                   <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-300 border border-amber-500/20">
                                     Big Purchase
@@ -1646,6 +1654,12 @@ export default function GoalsPage() {
                               >
                                 {goal.priority ?? 'medium'}
                               </span>
+                              {goal.goal_type === 'house' && (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                                  <Home className="h-3 w-3" />
+                                  Home Spends
+                                </span>
+                              )}
                               {goal.is_emi && (
                                 <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-300 border border-sky-500/20">
                                   EMI
@@ -1748,11 +1762,35 @@ export default function GoalsPage() {
 
                         <div className="rounded-xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-slate-800/60 dark:bg-slate-800/30">
                           <div className="flex items-center justify-between">
-                            <span className={LABEL}>Monthly Needed</span>
-                            <TrendingUp className="h-3.5 w-3.5 text-teal-500" />
+                            <span className={LABEL}>
+                              {goal.goal_type === 'house' ? 'Home Contribs' : 'Monthly Needed'}
+                            </span>
+                            {goal.goal_type === 'house' ? (
+                              <Home className="h-3.5 w-3.5 text-amber-500" />
+                            ) : (
+                              <TrendingUp className="h-3.5 w-3.5 text-teal-500" />
+                            )}
                           </div>
                           <div className="mt-1 text-sm font-bold text-teal-600 dark:text-teal-400 tabular-nums">
-                            {goal.required_monthly_saving == null ? (
+                            {goal.goal_type === 'house' ? (
+                              <div className="flex items-center justify-between">
+                                <PrivateValue
+                                  value={formatINR(toNumber(goal.home_contributions_total))}
+                                  mask="••••"
+                                  hideColor
+                                />
+                                {onNavigate && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigate('transactions')}
+                                    className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 hover:underline"
+                                    title="View in Transactions ledger"
+                                  >
+                                    View →
+                                  </button>
+                                )}
+                              </div>
+                            ) : goal.required_monthly_saving == null ? (
                               '—'
                             ) : (
                               <PrivateValue value={`${formatINR(toNumber(goal.required_monthly_saving))}/mo`} mask="••••" hideColor />
@@ -1784,7 +1822,13 @@ export default function GoalsPage() {
                             className="mt-1 text-xs font-semibold text-slate-900 dark:text-white break-words line-clamp-2"
                             title={linkedSourcesSummary(goal)}
                           >
-                            {linkedSourcesSummary(goal)}
+                            {goal.goal_type === 'house' && toNumber(goal.home_contributions_total) > 0 ? (
+                              <span className="text-amber-700 dark:text-amber-300">
+                                Home Contributions Ledger ({goal.linked_contributions_count ?? 0} txs)
+                              </span>
+                            ) : (
+                              linkedSourcesSummary(goal)
+                            )}
                           </div>
                         </div>
                       </div>
@@ -1880,7 +1924,15 @@ export default function GoalsPage() {
                               {renderGoalIcon(goal.goal_type, 'h-4 w-4')}
                             </span>
                             <div>
-                              <div className="font-semibold text-slate-900 dark:text-white">{goal.name}</div>
+                              <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                <span>{goal.name}</span>
+                                {goal.goal_type === 'house' && (
+                                  <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                                    <Home className="h-2.5 w-2.5" />
+                                    Home Spends
+                                  </span>
+                                )}
+                              </div>
                               <div className="text-[11px] text-slate-400">{goalTypeLabel(goal.goal_type)}</div>
                             </div>
                           </div>
@@ -1943,7 +1995,13 @@ export default function GoalsPage() {
                           )}
                         </td>
                         <td className="max-w-36 truncate px-4 py-3.5 text-slate-500" title={linkedSourcesSummary(goal)}>
-                          {linkedSourcesSummary(goal)}
+                          {goal.goal_type === 'house' && toNumber(goal.home_contributions_total) > 0 ? (
+                            <span className="font-medium text-amber-700 dark:text-amber-300">
+                              Home Contribs: {formatINRShort(toNumber(goal.home_contributions_total))}
+                            </span>
+                          ) : (
+                            linkedSourcesSummary(goal)
+                          )}
                         </td>
                         <td className="px-4 py-3.5 text-center">
                           <div className="flex items-center justify-center gap-1.5">
@@ -2128,6 +2186,18 @@ export default function GoalsPage() {
                           </select>
                         </FormField>
                       </div>
+
+                      {form.goal_type === 'house' && (
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-3.5 dark:border-amber-500/20 dark:bg-amber-500/10">
+                          <div className="flex items-start gap-2.5">
+                            <Home className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                            <div className="text-xs text-amber-900 dark:text-amber-200">
+                              <span className="font-semibold">Linked with Home Spends: </span>
+                              Contributions logged under <span className="font-semibold">Transactions → Home Contributions</span> can be tagged directly to this goal to automatically track funding progress.
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div className="space-y-4 pt-2">
@@ -2228,6 +2298,18 @@ export default function GoalsPage() {
                               ))
                             )}
                           </div>
+                        </div>
+                      )}
+
+                      {form.linked_source_types.includes('home_contributions') && (
+                        <div className="rounded-xl border border-teal-200 bg-teal-50/70 p-3.5 dark:border-teal-500/20 dark:bg-teal-500/10">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-teal-900 dark:text-teal-200">
+                            <Home className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                            Home Contributions Ledger Linked
+                          </div>
+                          <p className="mt-1 text-[11px] text-teal-700 dark:text-teal-300">
+                            Progress for this goal will automatically be calculated from home support and family transfers logged in your Transactions ledger.
+                          </p>
                         </div>
                       )}
 

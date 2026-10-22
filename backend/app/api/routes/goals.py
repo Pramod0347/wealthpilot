@@ -1,13 +1,15 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.emi_payment import EMIPayment
 from app.models.financial_goal import FinancialGoal
+from app.models.home_contribution import HomeContribution
 from app.schemas.emi_payment import EMIPaymentCreate, EMIPaymentRead
+from app.schemas.home_contribution import HomeContributionRead
 from app.schemas.financial_goal import (
     FinancialGoalCreate,
     FinancialGoalRead,
@@ -16,7 +18,12 @@ from app.schemas.financial_goal import (
     MarkGoalAchievedRequest,
     QuickAchievementCreate,
 )
-from app.services.financial_goals_service import build_financial_goals_summary, list_financial_goals, serialize_financial_goal
+from app.services.financial_goals_service import (
+    build_financial_goals_summary,
+    list_financial_goals,
+    serialize_financial_goal,
+    sync_home_contribution_for_house_goal,
+)
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -69,6 +76,8 @@ def create_goal(payload: FinancialGoalCreate, db: Session = Depends(get_db)) -> 
     db.add(goal)
     db.commit()
     db.refresh(goal)
+    if goal.goal_type == "house":
+        sync_home_contribution_for_house_goal(db, goal)
     return serialize_financial_goal(db, goal)
 
 
@@ -94,6 +103,7 @@ def update_goal(goal_id: int, payload: FinancialGoalUpdate, db: Session = Depend
 
     db.commit()
     db.refresh(goal)
+    sync_home_contribution_for_house_goal(db, goal)
     return serialize_financial_goal(db, goal)
 
 
@@ -116,6 +126,8 @@ def mark_goal_achieved(goal_id: int, payload: MarkGoalAchievedRequest, db: Sessi
 
     db.commit()
     db.refresh(goal)
+    if goal.goal_type == "house":
+        sync_home_contribution_for_house_goal(db, goal)
     return serialize_financial_goal(db, goal)
 
 
@@ -141,6 +153,8 @@ def create_quick_achievement(payload: QuickAchievementCreate, db: Session = Depe
     db.add(goal)
     db.commit()
     db.refresh(goal)
+    if goal.goal_type == "house":
+        sync_home_contribution_for_house_goal(db, goal)
     return serialize_financial_goal(db, goal)
 
 
@@ -218,10 +232,25 @@ def delete_goal_emi_payment(goal_id: int, payment_id: int, db: Session = Depends
     db.commit()
 
 
+@router.get("/{goal_id}/home-contributions", response_model=list[HomeContributionRead])
+def get_goal_home_contributions(goal_id: int, db: Session = Depends(get_db)) -> list[HomeContributionRead]:
+    goal = db.get(FinancialGoal, goal_id)
+    if goal is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Financial goal not found")
+    contributions = db.scalars(
+        select(HomeContribution)
+        .where(HomeContribution.goal_id == goal_id)
+        .order_by(HomeContribution.contribution_date.desc(), HomeContribution.created_at.desc())
+    ).all()
+    from app.api.routes.home_contributions import serialize_home_contribution
+    return [serialize_home_contribution(c) for c in contributions]
+
+
 @router.delete("/{goal_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_goal(goal_id: int, db: Session = Depends(get_db)) -> None:
     goal = db.get(FinancialGoal, goal_id)
     if goal is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Financial goal not found")
+    db.execute(delete(HomeContribution).where(HomeContribution.goal_id == goal_id))
     db.delete(goal)
     db.commit()

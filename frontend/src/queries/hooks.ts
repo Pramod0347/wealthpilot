@@ -8,6 +8,7 @@ import {
   getCashflowMonths,
   getCashflowSummary,
   getGoalEMIPayments,
+  getGoalHomeContributions,
   getHomeContributions,
   getCreditCardBillHistory,
   getCreditCardBills,
@@ -206,6 +207,14 @@ export function useGoalEMIPaymentsQuery(goalId: number | null) {
   return useQuery({
     queryKey: goalId ? ['goalEMIPayments', goalId] : ['goalEMIPayments', 'none'],
     queryFn: ({ signal }) => (goalId === null ? Promise.resolve([]) : getGoalEMIPayments(goalId, signal)),
+    enabled: goalId !== null,
+  })
+}
+
+export function useGoalHomeContributionsQuery(goalId: number | null) {
+  return useQuery({
+    queryKey: goalId ? ['goalHomeContributions', goalId] : ['goalHomeContributions', 'none'],
+    queryFn: ({ signal }) => (goalId === null ? Promise.resolve([]) : getGoalHomeContributions(goalId, signal)),
     enabled: goalId !== null,
   })
 }

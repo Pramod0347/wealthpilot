@@ -115,6 +115,18 @@ def auto_migrate_holdings():
             f.write(f"Startup error: {e}")
 
 
+@app.on_event("startup")
+def auto_migrate_house_goals():
+    try:
+        from app.core.database import SessionLocal
+        from app.services.financial_goals_service import migrate_past_house_goals_to_home_contributions
+
+        with SessionLocal() as db:
+            migrate_past_house_goals_to_home_contributions(db)
+    except Exception as e:
+        print(f"House goals migration error on startup: {e}")
+
+
 @app.get("/health")
 def health_check() -> dict[str, str]:
     return {"status": "ok"}

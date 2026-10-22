@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 GoalType = Literal["emergency_fund", "travel", "retirement", "house", "vehicle", "education", "custom"]
-GoalLinkedSourceType = Literal["manual", "bank_accounts", "holdings", "fixed_savings", "total_networth"]
+GoalLinkedSourceType = Literal["manual", "bank_accounts", "holdings", "fixed_savings", "total_networth", "home_contributions"]
 GoalPriority = Literal["low", "medium", "high"]
 GoalLifecycleStatus = Literal["active", "achieved", "paused", "cancelled"]
 GoalProgressStatus = Literal["completed", "on_track", "watch", "behind", "unknown"]
@@ -103,6 +103,8 @@ class FinancialGoalRead(FinancialGoalBase):
     final_amount: Decimal = Decimal("0")
     variance_amount: Decimal = Decimal("0")
     variance_pct: Decimal | None = None
+    home_contributions_total: Decimal = Decimal("0")
+    linked_contributions_count: int = 0
     created_at: datetime
     updated_at: datetime
     model_config = ConfigDict(from_attributes=True)

@@ -10,6 +10,7 @@ class HomeContributionBase(BaseModel):
     reason: str = Field(min_length=1, max_length=160)
     purpose: str = Field(min_length=1, max_length=160)
     notes: str | None = None
+    goal_id: int | None = None
 
 
 class HomeContributionCreate(HomeContributionBase):
@@ -22,10 +23,13 @@ class HomeContributionUpdate(BaseModel):
     reason: str | None = Field(default=None, min_length=1, max_length=160)
     purpose: str | None = Field(default=None, min_length=1, max_length=160)
     notes: str | None = None
+    goal_id: int | None = None
 
 
 class HomeContributionRead(HomeContributionBase):
     id: int
+    goal_name: str | None = None
+    goal_type: str | None = None
     created_at: datetime
     updated_at: datetime
     model_config = ConfigDict(from_attributes=True)

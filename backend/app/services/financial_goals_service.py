@@ -12,6 +12,7 @@ from app.models.cashflow_entry import CashflowEntry
 from app.models.financial_goal import FinancialGoal
 from app.models.fixed_savings_account import FixedSavingsAccount
 from app.models.holding import Holding
+from app.models.home_contribution import HomeContribution
 from app.schemas.financial_goal import FinancialGoalRead, FinancialGoalSummary
 from app.services.holdings_service import serialize_holding
 
@@ -103,6 +104,102 @@ def _months_between(start_date: date, end_date: date) -> int:
     return max(months, 1)
 
 
+def _sum_home_contributions_for_goal(db: Session, goal: FinancialGoal) -> tuple[Decimal, int]:
+    row = db.execute(
+        select(
+            func.coalesce(func.sum(HomeContribution.amount), 0),
+            func.count(HomeContribution.id),
+        ).where(HomeContribution.goal_id == goal.id)
+    ).first()
+    amount = _to_decimal(row[0]) if row else ZERO
+    count = int(row[1]) if row else 0
+    return amount, count
+
+
+def sync_home_contribution_for_house_goal(db: Session, goal: FinancialGoal) -> HomeContribution | None:
+    """
+    Ensures that any goal with goal_type == 'house' is reflected in the home_contributions
+    ledger. If a goal's category changes away from 'house', any auto-synced contribution is removed.
+    """
+    if goal.goal_type != "house":
+        existing = db.scalars(
+            select(HomeContribution).where(HomeContribution.goal_id == goal.id)
+        ).first()
+        if existing and (existing.notes or "").startswith("Auto-synced from House Goal"):
+            db.delete(existing)
+            db.commit()
+        return None
+
+    # Determine amount
+    amount = ZERO
+    if goal.achieved_amount is not None and goal.achieved_amount > 0:
+        amount = _to_decimal(goal.achieved_amount)
+    elif goal.current_amount is not None and goal.current_amount > 0:
+        amount = _to_decimal(goal.current_amount)
+    elif goal.target_amount is not None and goal.target_amount > 0:
+        amount = _to_decimal(goal.target_amount)
+
+    if amount <= ZERO:
+        return None
+
+    contrib_date = (
+        goal.achieved_date
+        or goal.target_date
+        or (goal.created_at.date() if goal.created_at else date.today())
+    )
+
+    reason = goal.name.strip()
+    purpose = (goal.purchase_notes or goal.notes or "Home Spend").strip()
+    notes = f"Auto-synced from House Goal #{goal.id} ({goal.name})"
+
+    existing = db.scalars(
+        select(HomeContribution).where(HomeContribution.goal_id == goal.id)
+    ).first()
+
+    if existing:
+        existing.amount = amount
+        existing.contribution_date = contrib_date
+        existing.reason = reason
+        existing.purpose = purpose
+        existing.notes = notes
+        db.commit()
+        db.refresh(existing)
+        return existing
+    else:
+        new_contrib = HomeContribution(
+            goal_id=goal.id,
+            amount=amount,
+            contribution_date=contrib_date,
+            reason=reason,
+            purpose=purpose,
+            notes=notes,
+        )
+        db.add(new_contrib)
+        db.commit()
+        db.refresh(new_contrib)
+        return new_contrib
+
+
+def migrate_past_house_goals_to_home_contributions(db: Session) -> int:
+    """
+    Migrates any existing financial goals with goal_type == 'house' into home_contributions
+    if a corresponding contribution does not already exist.
+    """
+    house_goals = db.scalars(
+        select(FinancialGoal).where(FinancialGoal.goal_type == "house")
+    ).all()
+    migrated_count = 0
+    for goal in house_goals:
+        existing = db.scalars(
+            select(HomeContribution).where(HomeContribution.goal_id == goal.id)
+        ).first()
+        if not existing:
+            contrib = sync_home_contribution_for_house_goal(db, goal)
+            if contrib:
+                migrated_count += 1
+    return migrated_count
+
+
 def _resolve_current_amount(db: Session, goal: FinancialGoal) -> Decimal:
     linked_types = goal.linked_source_types or ([goal.linked_source_type] if goal.linked_source_type else ["manual"])
     linked_source_map = goal.linked_source_map or (
@@ -126,6 +223,9 @@ def _resolve_current_amount(db: Session, goal: FinancialGoal) -> Decimal:
     if "holdings" in linked_types:
         linked_ids = [int(value) for value in (linked_source_map.get("holdings") or []) if isinstance(value, int) or str(value).isdigit()]
         resolved_amount += _sum_selected_holdings(db, linked_ids)
+    if "home_contributions" in linked_types:
+        contrib_amount, _ = _sum_home_contributions_for_goal(db, goal)
+        resolved_amount += contrib_amount
     return resolved_amount
 
 
@@ -195,6 +295,7 @@ def serialize_financial_goal(
     average_monthly_net_savings: Decimal | None = None,
 ) -> FinancialGoalRead:
     metrics = compute_goal_metrics(db, goal, average_monthly_net_savings=average_monthly_net_savings)
+    contrib_amount, contrib_count = _sum_home_contributions_for_goal(db, goal)
     return FinancialGoalRead(
         id=goal.id,
         name=goal.name,
@@ -231,6 +332,8 @@ def serialize_financial_goal(
         final_amount=metrics.final_amount,
         variance_amount=metrics.variance_amount,
         variance_pct=metrics.variance_pct,
+        home_contributions_total=contrib_amount,
+        linked_contributions_count=contrib_count,
         created_at=goal.created_at,
         updated_at=goal.updated_at,
     )

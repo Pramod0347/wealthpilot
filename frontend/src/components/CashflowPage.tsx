@@ -476,6 +476,7 @@ export default function TransactionsHubPage() {
     reason: '',
     purpose: '',
     notes: '',
+    goal_id: '',
   })
   const [isHomeContributionSaving, setIsHomeContributionSaving] = useState(false)
 
@@ -507,6 +508,14 @@ export default function TransactionsHubPage() {
   const analytics = (analyticsQuery.data as AnalyticsSummary | undefined) ?? null
   const goals = (goalsQuery.data as FinancialGoal[] | undefined) ?? []
   const homeContributions = (homeContributionsQuery.data as HomeContribution[] | undefined) ?? []
+
+  // House goals linked to Home Contributions
+  const houseGoals = useMemo(() => goals.filter((g) => g.goal_type === 'house'), [goals])
+  const otherGoals = useMemo(() => goals.filter((g) => g.goal_type !== 'house'), [goals])
+  const homeContributionsHouseGoalsTotal = useMemo(
+    () => homeContributions.filter((item) => item.goal_id != null).reduce((t, item) => t + toNumber(item.amount), 0),
+    [homeContributions]
+  )
 
   // EMI goals and portfolio metrics
   const emiGoals = useMemo(() => goals.filter((g) => g.is_emi), [goals])
@@ -1047,9 +1056,19 @@ export default function TransactionsHubPage() {
         reason: homeContributionForm.reason.trim(),
         purpose: homeContributionForm.purpose.trim() || 'General',
         notes: homeContributionForm.notes.trim() || null,
+        goal_id: homeContributionForm.goal_id ? Number(homeContributionForm.goal_id) : null,
       })
-      setHomeContributionForm({ amount: '', contribution_date: new Date().toISOString().slice(0, 10), reason: '', purpose: '', notes: '' })
+      setHomeContributionForm({
+        amount: '',
+        contribution_date: new Date().toISOString().slice(0, 10),
+        reason: '',
+        purpose: '',
+        notes: '',
+        goal_id: '',
+      })
       await queryClient.invalidateQueries({ queryKey: ['homeContributions'] })
+      await queryClient.invalidateQueries({ queryKey: ['financialGoals'] })
+      await queryClient.invalidateQueries({ queryKey: ['financialGoalsSummary'] })
       setStatusTone('emerald')
       setStatusMessage('Home contribution recorded.')
     } catch (error) {
@@ -1065,6 +1084,8 @@ export default function TransactionsHubPage() {
     try {
       await deleteHomeContribution(item.id)
       await queryClient.invalidateQueries({ queryKey: ['homeContributions'] })
+      await queryClient.invalidateQueries({ queryKey: ['financialGoals'] })
+      await queryClient.invalidateQueries({ queryKey: ['financialGoalsSummary'] })
       setStatusTone('amber')
       setStatusMessage('Home contribution removed.')
     } catch (error) {
@@ -3362,16 +3383,26 @@ export default function TransactionsHubPage() {
                 Global record of money transferred home for support, rent, or utilities separate from monthly cashflow.
               </p>
             </div>
-            <div className="text-right">
-              <div className="text-[10px] uppercase font-semibold text-slate-400">Total Given</div>
-              <div className="font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                <PrivateValue value={formatINRShort(homeContributionsTotal)} mask="••••" hideColor />
+            <div className="flex items-center gap-4 text-right">
+              {homeContributionsHouseGoalsTotal > 0 && (
+                <div className="border-r border-slate-200 dark:border-slate-800 pr-4">
+                  <div className="text-[10px] uppercase font-semibold text-teal-600 dark:text-teal-400">House Goals</div>
+                  <div className="font-mono text-base font-bold text-teal-600 dark:text-teal-300">
+                    <PrivateValue value={formatINRShort(homeContributionsHouseGoalsTotal)} mask="••••" hideColor />
+                  </div>
+                </div>
+              )}
+              <div>
+                <div className="text-[10px] uppercase font-semibold text-slate-400">Total Given</div>
+                <div className="font-mono text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                  <PrivateValue value={formatINRShort(homeContributionsTotal)} mask="••••" hideColor />
+                </div>
               </div>
             </div>
           </div>
 
           {/* Add contribution form */}
-          <form onSubmit={addHomeContribution} className="grid gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 sm:grid-cols-2 xl:grid-cols-5">
+          <form onSubmit={addHomeContribution} className="grid gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             <FormField label="Amount (₹)">
               <input
                 type="number"
@@ -3406,11 +3437,39 @@ export default function TransactionsHubPage() {
 
             <FormField label="Purpose / For What">
               <input
-                placeholder="Groceries, medicine, etc."
+                placeholder="Groceries, rent, etc."
                 value={homeContributionForm.purpose}
                 onChange={(e) => setHomeContributionForm((c) => ({ ...c, purpose: e.target.value }))}
                 className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs text-slate-900 dark:text-slate-100"
               />
+            </FormField>
+
+            <FormField label="Linked Goal">
+              <select
+                value={homeContributionForm.goal_id}
+                onChange={(e) => setHomeContributionForm((c) => ({ ...c, goal_id: e.target.value }))}
+                className="h-10 w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-xs text-slate-900 dark:text-slate-100"
+              >
+                <option value="">General Support (No Goal)</option>
+                {houseGoals.length > 0 && (
+                  <optgroup label="🏠 House & Home Spends Goals">
+                    {houseGoals.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        🏠 {g.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {otherGoals.length > 0 && (
+                  <optgroup label="🎯 Other Financial Goals">
+                    {otherGoals.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        🎯 {g.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
             </FormField>
 
             <div className="flex items-end">
@@ -3431,6 +3490,7 @@ export default function TransactionsHubPage() {
                 <tr>
                   <th className="py-2.5 pl-4 pr-3">Reason</th>
                   <th className="px-3 py-2.5">Purpose</th>
+                  <th className="px-3 py-2.5">Linked Goal</th>
                   <th className="px-3 py-2.5">Date</th>
                   <th className="px-3 py-2.5 text-right">Amount</th>
                   <th className="py-2.5 pl-3 pr-4 text-right">Action</th>
@@ -3444,6 +3504,16 @@ export default function TransactionsHubPage() {
                     </td>
                     <td className="px-3 py-3 text-slate-600 dark:text-slate-300">
                       {item.purpose || '—'}
+                    </td>
+                    <td className="px-3 py-3">
+                      {item.goal_name ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-500/30 bg-teal-500/10 px-2.5 py-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300">
+                          <Home className="h-3 w-3 text-teal-600 dark:text-teal-400" />
+                          {item.goal_name}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400 text-[11px]">General Support</span>
+                      )}
                     </td>
                     <td className="px-3 py-3 text-slate-500">
                       {item.contribution_date}

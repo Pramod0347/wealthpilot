@@ -363,10 +363,10 @@ export type FinancialGoal = {
   target_amount: string | number
   current_amount: string | number
   target_date: string | null
-  linked_source_type: 'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth' | null
+  linked_source_type: 'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth' | 'home_contributions' | null
   linked_source_ids: number[] | null
-  linked_source_types: Array<'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth'> | null
-  linked_source_map: Partial<Record<'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth', number[]>> | null
+  linked_source_types: Array<'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth' | 'home_contributions'> | null
+  linked_source_map: Partial<Record<'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth' | 'home_contributions', number[]>> | null
   priority: 'low' | 'medium' | 'high' | null
   notes: string | null
   status: 'active' | 'achieved' | 'paused' | 'cancelled'
@@ -392,6 +392,8 @@ export type FinancialGoal = {
   final_amount: string | number
   variance_amount: string | number
   variance_pct: string | number | null
+  home_contributions_total?: string | number
+  linked_contributions_count?: number
   created_at: string
   updated_at: string
 }
@@ -404,8 +406,8 @@ export type FinancialGoalPayload = {
   target_date: string | null
   linked_source_type: FinancialGoal['linked_source_type']
   linked_source_ids: number[] | null
-  linked_source_types: Array<'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth'> | null
-  linked_source_map: Partial<Record<'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth', number[]>> | null
+  linked_source_types: Array<'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth' | 'home_contributions'> | null
+  linked_source_map: Partial<Record<'manual' | 'bank_accounts' | 'holdings' | 'fixed_savings' | 'total_networth' | 'home_contributions', number[]>> | null
   priority: FinancialGoal['priority']
   notes: string | null
   status: FinancialGoal['status']
@@ -496,6 +498,9 @@ export type HomeContribution = {
   reason: string
   purpose: string
   notes: string | null
+  goal_id?: number | null
+  goal_name?: string | null
+  goal_type?: string | null
   created_at: string
   updated_at: string
 }
@@ -506,6 +511,7 @@ export type HomeContributionPayload = {
   reason: string
   purpose: string
   notes: string | null
+  goal_id?: number | null
 }
 
 export type CashflowEntry = {
@@ -1275,6 +1281,10 @@ export function deleteGoalEMIPayment(goalId: number, paymentId: number) {
   return apiFetch<void>(`/api/goals/${goalId}/emi-payments/${paymentId}`, {
     method: 'DELETE',
   })
+}
+
+export function getGoalHomeContributions(goalId: number, signal?: AbortSignal) {
+  return apiFetch<HomeContribution[]>(`/api/goals/${goalId}/home-contributions`, { signal })
 }
 
 export function getHomeContributions(signal?: AbortSignal) {
