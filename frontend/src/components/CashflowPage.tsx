@@ -94,7 +94,9 @@ import {
   useFinancialGoalsQuery,
   useGoalEMIPaymentsQuery,
   useHomeContributionsQuery,
+  useFriendLoansSummaryQuery,
 } from '../queries/hooks'
+import FriendLoansSection from './FriendLoansSection'
 import { queryKeys } from '../queries/queryKeys'
 import { primaryButtonClass, secondaryButtonClass } from '../styles/buttonStyles'
 
@@ -329,7 +331,7 @@ export default function TransactionsHubPage() {
   const queryClient = useQueryClient()
 
   // Active top-level view tab
-  const [activeView, setActiveView] = useState<'transactions' | 'emi' | 'home'>('transactions')
+  const [activeView, setActiveView] = useState<'transactions' | 'emi' | 'home' | 'friends'>('transactions')
 
   // Current active month (for present month entry & live pacing)
   const currentMonth = useMemo(() => currentMonthString(), [])
@@ -494,6 +496,8 @@ export default function TransactionsHubPage() {
   const analyticsQuery = useAnalyticsSummaryQuery()
   const goalsQuery = useFinancialGoalsQuery()
   const homeContributionsQuery = useHomeContributionsQuery()
+  const friendLoansSummaryQuery = useFriendLoansSummaryQuery()
+  const friendLoansSummary = friendLoansSummaryQuery.data
 
   const months = monthsQuery.data ?? []
   const currentEntries = (currentMonthEntriesQuery.data as CashflowEntry[] | undefined) ?? []
@@ -1438,6 +1442,23 @@ export default function TransactionsHubPage() {
           >
             <Heart className="h-3.5 w-3.5 text-rose-500" />
             <span>Home Contributions</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('friends')}
+            className={`rounded-xl px-4 py-2 text-xs font-bold transition flex items-center gap-2 ${
+              activeView === 'friends'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Users className="h-3.5 w-3.5 text-amber-500" />
+            <span>Money Lent</span>
+            {friendLoansSummary?.active_friends_count ? (
+              <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                {friendLoansSummary.active_friends_count}
+              </span>
+            ) : null}
           </button>
         </div>
 
@@ -2800,7 +2821,7 @@ export default function TransactionsHubPage() {
                         Calculated Monthly Instalment
                       </span>
                       <div className="text-3xl font-extrabold font-mono text-slate-900 dark:text-white mt-1">
-                        ₹{formatINR(calcResults.monthlyEMI)}
+                        {formatINR(calcResults.monthlyEMI)}
                         <span className="text-sm font-normal text-slate-500 ml-1.5">/month</span>
                       </div>
                     </div>
@@ -2808,15 +2829,15 @@ export default function TransactionsHubPage() {
                     <div className="space-y-2 text-xs">
                       <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
                         <span>Total Principal:</span>
-                        <span className="font-mono font-semibold text-slate-900 dark:text-white">₹{formatINR(Number(calcPrincipal) || 0)}</span>
+                        <span className="font-mono font-semibold text-slate-900 dark:text-white">{formatINR(Number(calcPrincipal) || 0)}</span>
                       </div>
                       <div className="flex items-center justify-between text-slate-600 dark:text-slate-400">
                         <span>Total Interest Payable:</span>
-                        <span className="font-mono font-semibold text-rose-600 dark:text-rose-400">₹{formatINR(calcResults.totalInterest)}</span>
+                        <span className="font-mono font-semibold text-rose-600 dark:text-rose-400">{formatINR(calcResults.totalInterest)}</span>
                       </div>
                       <div className="border-t border-indigo-200/60 dark:border-indigo-900/60 pt-2 flex items-center justify-between text-slate-700 dark:text-slate-300 font-bold">
                         <span>Total Amount Payable:</span>
-                        <span className="font-mono text-indigo-700 dark:text-indigo-300">₹{formatINR(calcResults.totalPayable)}</span>
+                        <span className="font-mono text-indigo-700 dark:text-indigo-300">{formatINR(calcResults.totalPayable)}</span>
                       </div>
                     </div>
 
@@ -2935,7 +2956,7 @@ export default function TransactionsHubPage() {
                             {goal.name}
                           </h4>
                           <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                            EMI: <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">₹{formatINR(Number(goal.emi_monthly_amount ?? goal.required_monthly_saving ?? 0))}</span>/mo
+                            EMI: <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">{formatINR(Number(goal.emi_monthly_amount ?? goal.required_monthly_saving ?? 0))}</span>/mo
                           </span>
                         </div>
                         <span
@@ -2991,7 +3012,7 @@ export default function TransactionsHubPage() {
                       </span>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Target Debt: <PrivateValue value={formatINR(toNumber(selectedEMIGoal.target_amount))} mask="••••••" /> · Planned Monthly: ₹{formatINR(toNumber(selectedEMIGoal.emi_monthly_amount ?? 0))}
+                      Target Debt: <PrivateValue value={formatINR(toNumber(selectedEMIGoal.target_amount))} mask="••••••" /> · Planned Monthly: {formatINR(toNumber(selectedEMIGoal.emi_monthly_amount ?? 0))}
                     </p>
                   </div>
                 </div>
@@ -3163,7 +3184,7 @@ export default function TransactionsHubPage() {
                     <div className="text-xs text-slate-600 dark:text-slate-400">
                       Total Instalment Debit:{' '}
                       <span className="font-mono font-bold text-slate-900 dark:text-white">
-                        ₹{formatINR(
+                        {formatINR(
                           Number(singlePaymentForm.principal_amount || 0) +
                           Number(singlePaymentForm.interest_amount || 0) +
                           Number(singlePaymentForm.gst_amount || 0)
@@ -3198,13 +3219,13 @@ export default function TransactionsHubPage() {
                   {emiPayments.length > 0 && (
                     <div className="flex flex-wrap items-center gap-2 text-[11px]">
                       <span className="rounded-lg bg-indigo-500/10 px-2 py-1 font-semibold text-indigo-600 dark:text-indigo-400">
-                        Principal: ₹{formatINR(emiPaymentsTotalPrincipal)}
+                        Principal: {formatINR(emiPaymentsTotalPrincipal)}
                       </span>
                       <span className="rounded-lg bg-rose-500/10 px-2 py-1 font-semibold text-rose-600 dark:text-rose-400">
-                        Interest: ₹{formatINR(emiPaymentsTotalInterest)}
+                        Interest: {formatINR(emiPaymentsTotalInterest)}
                       </span>
                       <span className="rounded-lg bg-amber-500/10 px-2 py-1 font-semibold text-amber-600 dark:text-amber-400">
-                        GST: ₹{formatINR(emiPaymentsTotalGST)}
+                        GST: {formatINR(emiPaymentsTotalGST)}
                       </span>
                     </div>
                   )}
@@ -3538,6 +3559,11 @@ export default function TransactionsHubPage() {
         </div>
       )}
 
+      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {/* ── VIEW 4: MONEY LENT TO FRIENDS (SUBMODULE) ────────────────────── */}
+      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {activeView === 'friends' && <FriendLoansSection />}
+
       {/* ── Add & Edit Transaction Drawer / Modal ───────────────────────── */}
       <div className="md:hidden">
         <BottomSheet
@@ -3842,7 +3868,7 @@ export default function TransactionsHubPage() {
                     .filter((g) => !g.is_emi)
                     .map((g) => (
                       <option key={g.id} value={g.id}>
-                        {g.name} (Target: ₹{formatINR(toNumber(g.target_amount))})
+                        {g.name} (Target: {formatINR(toNumber(g.target_amount))})
                       </option>
                     ))}
                 </select>

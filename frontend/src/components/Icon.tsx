@@ -38,6 +38,9 @@ import {
   Pencil,
   LogOut,
   ShieldCheck,
+  CandlestickChart,
+  ExternalLink,
+  Maximize2,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -82,6 +85,9 @@ export const icons = {
   download: Download,
   edit: Pencil,
   logout: LogOut,
+  chart: CandlestickChart,
+  externalLink: ExternalLink,
+  maximize: Maximize2,
 } satisfies Record<string, LucideIcon>
 
 export type IconName = keyof typeof icons

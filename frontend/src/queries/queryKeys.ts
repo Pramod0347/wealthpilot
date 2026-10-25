@@ -27,4 +27,6 @@ export const queryKeys = {
   financialGoalsSummary: ['goals', 'summary'] as const,
   reports: (reportType: string, filters?: Record<string, unknown>) => ['reports', reportType, filters ?? {}] as const,
   taxYears: ['taxYears'] as const,
+  friendLoans: (filters?: { status?: string; search?: string }) => ['friendLoans', filters ?? {}] as const,
+  friendLoansSummary: ['friendLoans', 'summary'] as const,
 } as const

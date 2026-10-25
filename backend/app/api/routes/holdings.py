@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,12 @@ from app.services.holdings_service import (
 )
 from app.services.portfolio_snapshot_service import upsert_today_snapshot
 from app.services.market_price_service import fetch_latest_market_price, MarketPriceUnavailableError
+from app.services.price_history_service import (
+    fetch_price_history,
+    fetch_mf_nav_history,
+    PriceHistoryError,
+    PERIOD_MAP,
+)
 from app.models.investment_transaction import InvestmentTransaction
 from app.services.investment_transactions_service import recalculate_holding
 
@@ -48,6 +54,48 @@ def list_holdings(db: Session = Depends(get_db)) -> list[HoldingRead]:
 @router.get("/analytics", response_model=HoldingsAnalyticsResponse)
 def get_holdings_analytics(db: Session = Depends(get_db)) -> HoldingsAnalyticsResponse:
     return build_holdings_analytics(db)
+
+
+# ─── Price History endpoint (must be before /{holding_id} to avoid shadowing) ─
+
+@router.get("/{holding_id}/price-history")
+def get_price_history(
+    holding_id: int,
+    range: str = Query(default="1Y", description="1W|1M|3M|6M|1Y|3Y|5Y|ALL"),
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    """
+    Returns OHLCV price history for a holding from yfinance (stocks/ETFs)
+    or NAV history from MFAPI (Indian mutual funds).
+    Shape: [{"time": "YYYY-MM-DD", "open", "high", "low", "close", "volume"}, ...]
+    For mutual funds: [{"time": "YYYY-MM-DD", "value"}, ...]
+    """
+    holding = db.get(Holding, holding_id)
+    if holding is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Holding not found")
+
+    from app.services.holdings_service import resolve_refresh_symbol
+
+    range_key = range.upper()
+    if range_key not in PERIOD_MAP:
+        range_key = "1Y"
+
+    # Mutual funds → NAV history from MFAPI
+    if holding.asset_type == "mutual_fund":
+        ex_sym = (holding.exchange_symbol or holding.symbol or "").strip()
+        try:
+            return fetch_mf_nav_history(ex_sym, range_key)
+        except PriceHistoryError as exc:
+            raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+    # Stocks & ETFs → yfinance OHLCV
+    try:
+        exchange_symbol = resolve_refresh_symbol(holding)
+        return fetch_price_history(exchange_symbol, range_key)
+    except PriceHistoryError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
 
 
 @router.get("/{holding_id}", response_model=HoldingRead)

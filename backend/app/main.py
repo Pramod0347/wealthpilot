@@ -11,6 +11,7 @@ from app.api.routes.dashboard import router as dashboard_router
 from app.api.routes.credit_cards import router as credit_cards_router
 from app.api.routes.deposits import router as deposits_router
 from app.api.routes.fixed_savings import router as fixed_savings_router
+from app.api.routes.friend_loans import router as friend_loans_router
 from app.api.routes.goals import router as goals_router
 from app.api.routes.holdings import router as holdings_router
 from app.api.routes.home_contributions import router as home_contributions_router
@@ -70,6 +71,7 @@ app.include_router(bank_accounts_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(deposits_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(cashflow_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(fixed_savings_router, prefix="/api", dependencies=_PROTECTED)
+app.include_router(friend_loans_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(goals_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(portfolio_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(dashboard_router, prefix="/api", dependencies=_PROTECTED)

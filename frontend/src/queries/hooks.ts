@@ -31,6 +31,8 @@ import {
   getPortfolioPerformance,
   getTaxYears,
   getCreditCardBillPaymentsReport,
+  getFriendLoans,
+  getFriendLoansSummary,
 } from '../lib/api'
 import { queryKeys } from './queryKeys'
 import type { CreditCardBill, PortfolioRange } from '../lib/api'
@@ -258,5 +260,19 @@ export function useTaxYearsQuery() {
   return useQuery({
     queryKey: queryKeys.taxYears,
     queryFn: ({ signal }) => getTaxYears(signal),
+  })
+}
+
+export function useFriendLoansQuery(filters?: { status?: string; search?: string }) {
+  return useQuery({
+    queryKey: queryKeys.friendLoans(filters),
+    queryFn: ({ signal }) => getFriendLoans(filters, signal),
+  })
+}
+
+export function useFriendLoansSummaryQuery() {
+  return useQuery({
+    queryKey: queryKeys.friendLoansSummary,
+    queryFn: ({ signal }) => getFriendLoansSummary(signal),
   })
 }

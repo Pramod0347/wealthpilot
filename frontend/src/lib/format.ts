@@ -38,6 +38,13 @@ export function formatUSD(value: number) {
   return usdFormatter.format(value)
 }
 
+export function formatNativeMoney(value: number, currency: string = 'INR') {
+  if (currency === 'USD') {
+    return formatUSD(value)
+  }
+  return formatINR(value)
+}
+
 export function formatPct(value: number) {
   return `${pctFormatter.format(Math.abs(value))}%`
 }

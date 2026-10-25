@@ -514,6 +514,60 @@ export type HomeContributionPayload = {
   goal_id?: number | null
 }
 
+export type FriendLoanRepayment = {
+  id: number
+  loan_id: number
+  amount: string | number
+  payment_date: string
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type FriendLoan = {
+  id: number
+  person_name: string
+  loan_type: 'LENT' | 'BORROWED'
+  amount: string | number
+  recovered_amount: string | number
+  remaining_amount: string | number
+  loan_date: string
+  due_date: string | null
+  status: 'PENDING' | 'PARTIALLY_SETTLED' | 'SETTLED'
+  reason: string
+  notes: string | null
+  phone: string | null
+  repayments: FriendLoanRepayment[]
+  created_at: string
+  updated_at: string
+}
+
+export type FriendLoanPayload = {
+  person_name: string
+  loan_type?: 'LENT' | 'BORROWED'
+  amount: string | number
+  loan_date: string
+  due_date?: string | null
+  reason: string
+  notes?: string | null
+  phone?: string | null
+}
+
+export type FriendLoanRepaymentPayload = {
+  amount: string | number
+  payment_date: string
+  notes?: string | null
+}
+
+export type FriendLoanSummary = {
+  total_lent: string | number
+  total_received: string | number
+  total_outstanding: string | number
+  active_friends_count: number
+  settled_count: number
+  overdue_count: number
+}
+
 export type CashflowEntry = {
   id: number
   month: string
@@ -1300,6 +1354,49 @@ export function createHomeContribution(payload: HomeContributionPayload) {
 
 export function deleteHomeContribution(contributionId: number) {
   return apiFetch<void>(`/api/home-contributions/${contributionId}`, { method: 'DELETE' })
+}
+
+export function getFriendLoans(filters?: { status?: string; search?: string }, signal?: AbortSignal) {
+  const params = new URLSearchParams()
+  if (filters?.status) params.set('status', filters.status)
+  if (filters?.search) params.set('search', filters.search)
+  const qs = params.toString() ? `?${params.toString()}` : ''
+  return apiFetch<FriendLoan[]>(`/api/friend-loans${qs}`, { signal })
+}
+
+export function getFriendLoansSummary(signal?: AbortSignal) {
+  return apiFetch<FriendLoanSummary>('/api/friend-loans/summary', { signal })
+}
+
+export function createFriendLoan(payload: FriendLoanPayload) {
+  return apiFetch<FriendLoan>('/api/friend-loans', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateFriendLoan(loanId: number, payload: Partial<FriendLoanPayload>) {
+  return apiFetch<FriendLoan>(`/api/friend-loans/${loanId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteFriendLoan(loanId: number) {
+  return apiFetch<void>(`/api/friend-loans/${loanId}`, { method: 'DELETE' })
+}
+
+export function createFriendLoanRepayment(loanId: number, payload: FriendLoanRepaymentPayload) {
+  return apiFetch<FriendLoan>(`/api/friend-loans/${loanId}/repayments`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteFriendLoanRepayment(loanId: number, repaymentId: number) {
+  return apiFetch<FriendLoan>(`/api/friend-loans/${loanId}/repayments/${repaymentId}`, {
+    method: 'DELETE',
+  })
 }
 
 export function getCashflowEntries(month?: string, signal?: AbortSignal) {

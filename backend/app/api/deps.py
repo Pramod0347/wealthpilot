@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from fastapi import HTTPException, Request, status
 
 from app.core.config import auth_bypass_enabled, settings

@@ -4,6 +4,8 @@ import { Icon, type IconName } from './Icon'
 import PrivateValue from './ui/PrivateValue'
 import BottomSheet from './ui/BottomSheet'
 import PortfolioPerformanceChart from './ui/PortfolioPerformanceChart'
+import { TradingViewChart } from './ui/TradingViewChart'
+import { StockChartModal } from './ui/StockChartModal'
 import {
   ApiError,
   apiFetch,
@@ -319,11 +321,19 @@ function formatNativeMoney(value: number, currency: string): string {
   return `${sign}₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(absolute)}`
 }
 
-function renderNativeAndInr(nativeValue: number, inrValue: number, currency: string) {
+function renderNativeAndInr(
+  nativeValue: number,
+  inrValue: number,
+  currency: string,
+  align: 'left' | 'right' = 'left',
+  textClass?: string,
+) {
+  const alignClass = align === 'right' ? 'items-end text-right' : 'items-start text-left'
+  const fontColor = textClass || 'text-slate-900 dark:text-white'
   if (currency === 'USD') {
     return (
-      <div className="flex flex-col items-end">
-        <span className="font-semibold text-slate-900 dark:text-white">
+      <div className={`flex flex-col ${alignClass}`}>
+        <span className={`font-semibold ${fontColor}`}>
           <PrivateValue value={formatINR(inrValue)} mask="••••" hideColor />
         </span>
         <span className="text-[11px] text-slate-400 font-normal">
@@ -333,7 +343,7 @@ function renderNativeAndInr(nativeValue: number, inrValue: number, currency: str
     )
   }
   return (
-    <span className="font-semibold text-slate-900 dark:text-white">
+    <span className={`font-semibold ${fontColor}`}>
       <PrivateValue value={formatINR(inrValue)} mask="••••" hideColor />
     </span>
   )
@@ -438,6 +448,7 @@ export default function StocksPage() {
   const [editingHoldingId, setEditingHoldingId] = useState<number | null>(null)
   const [selectedHoldingId, setSelectedHoldingId] = useState<number | null>(null)
   const [drawerTab, setDrawerTab] = useState<'overview' | 'transactions'>('overview')
+  const [chartModalHolding, setChartModalHolding] = useState<ApiHolding | null>(null)
 
   // Transaction Modal State
   const [transactionModalOpen, setTransactionModalOpen] = useState(false)
@@ -1981,7 +1992,7 @@ export default function StocksPage() {
                       return (
                         <tr
                           key={row.id}
-                          onClick={() => setSelectedHoldingId(row.id)}
+                          onClick={() => setChartModalHolding(row)}
                           className="group cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                         >
                           {/* Symbol & Company */}
@@ -2054,7 +2065,7 @@ export default function StocksPage() {
 
                           {/* Current Value (INR + Native) */}
                           <td className="px-3 py-3.5 text-right font-mono text-xs tabular-nums">
-                            {renderNativeAndInr(nativeCurrent, currentValue, row.currency)}
+                            {renderNativeAndInr(nativeCurrent, currentValue, row.currency, 'right')}
                           </td>
 
                           {/* Unrealized P&L */}
@@ -2091,9 +2102,19 @@ export default function StocksPage() {
 
                           {/* Actions */}
                           <td className="px-4 py-3.5 text-right">
-                            <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-500 group-hover:bg-teal-50 group-hover:text-teal-600 dark:bg-slate-800 dark:text-slate-400 dark:group-hover:bg-teal-500/20 dark:group-hover:text-teal-400 transition-colors">
-                              <Icon name="chevronDown" className="h-4 w-4 -rotate-90" />
-                            </span>
+                            <div className="flex items-center justify-end">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setSelectedHoldingId(row.id)
+                                }}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-500 shadow-2xs transition-colors hover:border-teal-500/30 hover:bg-teal-50 hover:text-teal-600 dark:border-slate-800 dark:bg-slate-800/80 dark:text-slate-400 dark:hover:bg-teal-500/20 dark:hover:text-teal-400"
+                                title={`Edit / Manage ${row.symbol}`}
+                              >
+                                <Icon name="edit" className="h-4 w-4" />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       )
@@ -2114,7 +2135,7 @@ export default function StocksPage() {
                   return (
                     <div
                       key={`card-${row.id}`}
-                      onClick={() => setSelectedHoldingId(row.id)}
+                      onClick={() => setChartModalHolding(row)}
                       className="group cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-all hover:border-teal-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-teal-500/40"
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -2131,16 +2152,29 @@ export default function StocksPage() {
                             {row.company_name}
                           </div>
                         </div>
-                        <span
-                          className={[
-                            'font-mono text-xs font-bold rounded-lg px-2 py-0.5',
-                            pnl >= 0
-                              ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400'
-                              : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400',
-                          ].join(' ')}
-                        >
-                          {privacyMode ? '•••' : `${pnl >= 0 ? '+' : ''}${formatSignedPct(pct)}`}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              setSelectedHoldingId(row.id)
+                            }}
+                            className="rounded-lg border border-slate-200/80 bg-slate-50 p-1 text-slate-400 transition hover:border-teal-500/30 hover:bg-teal-50 hover:text-teal-600 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-teal-500/20 dark:hover:text-teal-400"
+                            title={`Edit / Manage ${row.symbol}`}
+                          >
+                            <Icon name="edit" className="h-3.5 w-3.5" />
+                          </button>
+                          <span
+                            className={[
+                              'font-mono text-xs font-bold rounded-lg px-2 py-0.5',
+                              pnl >= 0
+                                ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400'
+                                : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400',
+                            ].join(' ')}
+                          >
+                            {privacyMode ? '•••' : `${pnl >= 0 ? '+' : ''}${formatSignedPct(pct)}`}
+                          </span>
+                        </div>
                       </div>
 
                       <div className="mt-3.5 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 dark:border-slate-800 text-xs">
@@ -2304,14 +2338,14 @@ export default function StocksPage() {
                   <div className="rounded-2xl bg-slate-50 p-3.5 dark:bg-slate-800/60">
                     <div className={LABEL}>Current Valuation</div>
                     <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                      {renderNativeAndInr(toNumber(selectedHolding.native_current_value), toNumber(selectedHolding.current_value), selectedHolding.currency)}
+                      {renderNativeAndInr(toNumber(selectedHolding.native_current_value), toNumber(selectedHolding.current_value), selectedHolding.currency, 'left')}
                     </div>
                   </div>
 
                   <div className="rounded-2xl bg-slate-50 p-3.5 dark:bg-slate-800/60">
                     <div className={LABEL}>Unrealized P&L</div>
                     <div className={['mt-1 font-mono text-sm font-bold', getTrendClass(toNumber(selectedHolding.pnl))].join(' ')}>
-                      {renderNativeAndInr(toNumber(selectedHolding.native_pnl), toNumber(selectedHolding.pnl), selectedHolding.currency)}
+                      {renderNativeAndInr(toNumber(selectedHolding.native_pnl), toNumber(selectedHolding.pnl), selectedHolding.currency, 'left', getTrendClass(toNumber(selectedHolding.pnl)))}
                     </div>
                   </div>
 
@@ -2349,7 +2383,7 @@ export default function StocksPage() {
                   <div className="rounded-2xl bg-slate-50 p-3 dark:bg-slate-800/60">
                     <div className="text-slate-400">Invested Capital</div>
                     <div className="mt-1 font-mono font-bold text-slate-900 dark:text-white">
-                      {renderNativeAndInr(toNumber(selectedHolding.native_invested_amount), toNumber(selectedHolding.invested_amount), selectedHolding.currency)}
+                      {renderNativeAndInr(toNumber(selectedHolding.native_invested_amount), toNumber(selectedHolding.invested_amount), selectedHolding.currency, 'left')}
                     </div>
                   </div>
 
@@ -2964,6 +2998,13 @@ export default function StocksPage() {
           </section>
         </div>
       )}
+      {/* ── MODAL: FULLSCREEN STOCK CHART ── */}
+      <StockChartModal
+        holding={chartModalHolding}
+        isOpen={chartModalHolding !== null}
+        onClose={() => setChartModalHolding(null)}
+        onEdit={(holding) => setSelectedHoldingId(holding.id)}
+      />
     </div>
   )
 }
