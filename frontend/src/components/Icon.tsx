@@ -41,6 +41,7 @@ import {
   CandlestickChart,
   ExternalLink,
   Maximize2,
+  Compass,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -53,6 +54,7 @@ export const icons = {
   cards: CreditCard,
   transactions: ArrowLeftRight,
   analytics: BarChart3,
+  research: Compass,
   reports: FileText,
   settings: SlidersHorizontal,
   search: Search,

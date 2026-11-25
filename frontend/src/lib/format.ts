@@ -66,3 +66,27 @@ export function getTrendClass(value: number, positiveClass = 'text-emerald-400',
   if (tone === 'negative') return negativeClass
   return neutralClass
 }
+
+export function formatCrores(valCr: number | null | undefined): string {
+  if (valCr === null || valCr === undefined || isNaN(valCr)) {
+    return 'N/A'
+  }
+  const abs = Math.abs(valCr)
+  if (abs >= 100000) {
+    // 1 Lakh Crore = 100,000 Crores
+    const lakhCr = valCr / 100000
+    return `₹${lakhCr.toFixed(2)} Lakh Cr`
+  }
+  if (abs >= 1) {
+    return `₹${valCr.toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: 0 })} Cr`
+  }
+  return `₹${valCr.toFixed(2)} Cr`
+}
+
+export function formatRawINRToCrores(rawInr: number | null | undefined): string {
+  if (rawInr === null || rawInr === undefined || isNaN(rawInr)) {
+    return 'N/A'
+  }
+  return formatCrores(rawInr / 10000000)
+}
+

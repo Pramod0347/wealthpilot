@@ -13,6 +13,7 @@ from app.services.calculations import (
     normalize_fx_rate,
 )
 from app.services.market_service import get_latest_usd_to_inr_rate
+from app.services.market_price_service import normalize_mf_scheme_code
 
 
 def _normalized_fx_rate(holding: Holding) -> Decimal:
@@ -36,9 +37,10 @@ KNOWN_AUTO_TICKERS: dict[str, str] = {
     "PPFAS": "122639",
     "PARAG_PARIKH_FLEXI_CAP": "122639",
     "122639": "122639",
-    "ICICI_SHORT_TERM_FUND": "120292",
-    "ICICI_SHORT_TERM": "120292",
-    "120292": "120292",
+    "ICICI_SHORT_TERM_FUND": "120754",
+    "ICICI_SHORT_TERM": "120754",
+    "120292": "120754",
+    "120754": "120754",
     # Gold & Indian ETFs
     "GOLDBEES": "GOLDBEES.NS",
     "MID150BEES": "MID150BEES.NS",
@@ -67,6 +69,8 @@ def normalize_holding_location_fields(holding: Holding) -> None:
     holding.country = country
     holding.exchange_symbol = holding.exchange_symbol.strip() if holding.exchange_symbol else None
     holding.exchange = holding.exchange.strip().upper() if holding.exchange else None
+    if holding.asset_type == "mutual_fund" and holding.exchange_symbol:
+        holding.exchange_symbol = normalize_mf_scheme_code(holding.exchange_symbol)
 
     clean_sym = (holding.symbol or "").strip().upper()
     if not holding.exchange_symbol and clean_sym in KNOWN_AUTO_TICKERS:
@@ -113,6 +117,37 @@ def resolve_refresh_symbol(holding: Holding) -> str:
         return clean_sym
 
     return f"{clean_sym}.NS"
+
+
+def resolve_price_history_symbol(holding: Holding) -> str:
+    if holding.exchange_symbol:
+        resolved = resolve_refresh_symbol(holding)
+        if (
+            holding.country != "US"
+            and not resolved.isdigit()
+            and not resolved.endswith((".NS", ".BO"))
+            and holding.exchange in {"NSE", "BSE"}
+        ):
+            suffix = ".BO" if holding.exchange == "BSE" else ".NS"
+            return f"{resolved}{suffix}"
+        return resolved
+
+    clean_symbol = "".join(char for char in (holding.symbol or "").upper() if char.isalnum())
+    clean_name = "".join(char for char in (holding.company_name or "").upper() if char.isalnum())
+
+    if clean_symbol in {"AMBUJACEM", "AMBUJACEMENT", "AMZUJACEM", "AMZUJACEMENT"} or (
+        "AMBUJACEMENT" in clean_name or "AMZUJACEM" in clean_name
+    ):
+        return "AMBUJACEM.NS"
+
+    is_gold = holding.asset_type == "gold" or (
+        holding.asset_type in {"other", "etf"}
+        and "GOLD" in f"{holding.symbol} {holding.company_name} {holding.sector}".upper()
+    )
+    if is_gold:
+        return "GOLDBEES.NS"
+
+    return resolve_refresh_symbol(holding)
 
 
 def serialize_holding(holding: Holding) -> HoldingRead:
@@ -175,4 +210,3 @@ def mark_holding_refreshed(holding: Holding, source: str | None = None) -> None:
     else:
         holding.price_source = "yfinance"
     holding.last_price_refreshed_at = datetime.now(timezone.utc)
-

@@ -12,12 +12,14 @@ from app.schemas.holding import (
     HoldingRead,
     HoldingUpdate,
 )
+from app.schemas.research import CompanyTechnicals
 from app.services.holdings_analytics_service import build_holdings_analytics
 from app.services.holdings_service import (
     KNOWN_AUTO_TICKERS,
     mark_holding_priced_manually,
     mark_holding_refreshed,
     normalize_holding_location_fields,
+    resolve_price_history_symbol,
     resolve_refresh_symbol,
     serialize_holding,
 )
@@ -29,6 +31,7 @@ from app.services.price_history_service import (
     PriceHistoryError,
     PERIOD_MAP,
 )
+from app.services.research_service import get_company_technicals
 from app.models.investment_transaction import InvestmentTransaction
 from app.services.investment_transactions_service import recalculate_holding
 
@@ -56,6 +59,20 @@ def get_holdings_analytics(db: Session = Depends(get_db)) -> HoldingsAnalyticsRe
     return build_holdings_analytics(db)
 
 
+@router.get("/{holding_id}/technicals", response_model=CompanyTechnicals)
+def get_holding_technicals(holding_id: int, db: Session = Depends(get_db)) -> CompanyTechnicals:
+    holding = db.get(Holding, holding_id)
+    if holding is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Holding not found")
+    if holding.asset_type == "mutual_fund" or holding.country == "US":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Daily pivot levels are only available for Indian stocks and ETFs.",
+        )
+
+    return get_company_technicals(resolve_price_history_symbol(holding))
+
+
 # ─── Price History endpoint (must be before /{holding_id} to avoid shadowing) ─
 
 @router.get("/{holding_id}/price-history")
@@ -74,15 +91,13 @@ def get_price_history(
     if holding is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Holding not found")
 
-    from app.services.holdings_service import resolve_refresh_symbol
-
     range_key = range.upper()
     if range_key not in PERIOD_MAP:
         range_key = "1Y"
 
     # Mutual funds → NAV history from MFAPI
     if holding.asset_type == "mutual_fund":
-        ex_sym = (holding.exchange_symbol or holding.symbol or "").strip()
+        ex_sym = resolve_price_history_symbol(holding)
         try:
             return fetch_mf_nav_history(ex_sym, range_key)
         except PriceHistoryError as exc:
@@ -90,7 +105,7 @@ def get_price_history(
 
     # Stocks & ETFs → yfinance OHLCV
     try:
-        exchange_symbol = resolve_refresh_symbol(holding)
+        exchange_symbol = resolve_price_history_symbol(holding)
         return fetch_price_history(exchange_symbol, range_key)
     except PriceHistoryError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
@@ -118,16 +133,15 @@ def create_holding(payload: HoldingCreate, db: Session = Depends(get_db)) -> Hol
     if explicit_price_source == "manual":
         mark_holding_priced_manually(holding)
     else:
-        try:
-            exchange_symbol = resolve_refresh_symbol(holding)
-            latest_price = fetch_latest_market_price(exchange_symbol)
-            if latest_price is not None and latest_price > 0:
-                holding.current_price = latest_price
-                mark_holding_refreshed(holding, source=explicit_price_source)
-            else:
-                mark_holding_priced_manually(holding)
-        except Exception:
-            mark_holding_priced_manually(holding)
+        exchange_symbol = resolve_refresh_symbol(holding)
+        latest_price = fetch_latest_market_price(exchange_symbol)
+        if latest_price is None or latest_price <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"No valid market price returned for {exchange_symbol}.",
+            )
+        holding.current_price = latest_price
+        mark_holding_refreshed(holding, source=explicit_price_source)
 
     db.add(holding)
     db.flush()
@@ -165,14 +179,18 @@ def update_holding(holding_id: int, payload: HoldingUpdate, db: Session = Depend
     if requested_price_source == "manual" or ("current_price" in updates and requested_price_source is None):
         mark_holding_priced_manually(holding)
     elif requested_price_source in ("yfinance", "mfapi", "auto"):
-        mark_holding_refreshed(holding, source=requested_price_source if requested_price_source != "auto" else None)
-        try:
-            exchange_symbol = resolve_refresh_symbol(holding)
-            latest_price = fetch_latest_market_price(exchange_symbol)
-            if latest_price is not None and latest_price > 0:
-                holding.current_price = latest_price
-        except Exception:
-            pass
+        exchange_symbol = resolve_refresh_symbol(holding)
+        latest_price = fetch_latest_market_price(exchange_symbol)
+        if latest_price is None or latest_price <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"No valid market price returned for {exchange_symbol}.",
+            )
+        holding.current_price = latest_price
+        mark_holding_refreshed(
+            holding,
+            source=requested_price_source if requested_price_source != "auto" else None,
+        )
 
     db.commit()
     db.refresh(holding)
@@ -274,4 +292,3 @@ def refresh_prices(db: Session = Depends(get_db)) -> BulkPriceRefreshResponse:
         failed_count=len(failures),
         failures=failures,
     )
-

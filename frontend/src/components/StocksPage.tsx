@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import StocksAIView from './stocks/StocksAIView'
 import { Icon, type IconName } from './Icon'
 import PrivateValue from './ui/PrivateValue'
 import BottomSheet from './ui/BottomSheet'
@@ -435,7 +437,16 @@ export default function StocksPage() {
   const [sortOption, setSortOption] = useState<HoldingSortOption>('value_desc')
   const [explorerTab, setExplorerTab] = useState<ExplorerTabOption>('allocation')
   const [viewMode, setViewMode] = useState<ViewMode>('table')
-  const [pageTab, setPageTab] = useState<'holdings' | 'transactions'>('holdings')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const tabParam = searchParams.get('tab')
+  const pageTab: 'ai' | 'holdings' | 'transactions' =
+    tabParam === 'ai' ? 'ai' : tabParam === 'ledger' ? 'transactions' : 'holdings'
+  const setPageTab = (tab: 'ai' | 'holdings' | 'transactions') => {
+    const next = new URLSearchParams(searchParams)
+    if (tab === 'holdings') next.delete('tab')
+    else next.set('tab', tab === 'ai' ? 'ai' : 'ledger')
+    setSearchParams(next, { replace: true })
+  }
 
   // Modals & Drawers
   const [isHoldingModalOpen, setIsHoldingModalOpen] = useState(false)
@@ -783,7 +794,8 @@ export default function StocksPage() {
       const response = await apiFetch<BulkRefreshResponse>('/api/holdings/refresh-prices', { method: 'POST' })
       if (response.failed_count > 0) {
         setStatusTone('amber')
-        setStatusMessage(`Updated ${response.updated_count} positions. ${response.failed_count} failed.`)
+        const failedSymbols = response.failures.map((failure) => failure.symbol).join(', ')
+        setStatusMessage(`Updated ${response.updated_count} positions. Failed: ${failedSymbols}.`)
       } else {
         setStatusTone('emerald')
         setStatusMessage(`Refreshed prices for ${response.updated_count} positions.`)
@@ -923,7 +935,9 @@ export default function StocksPage() {
     if (!exchange) nextErrors.exchange = 'Exchange is required.'
     if (!quantity) nextErrors.quantity = 'Quantity is required.'
     if (!avgBuyPrice) nextErrors.avg_buy_price = 'Average buy price is required.'
-    if (!currentPrice) nextErrors.current_price = 'Current price is required.'
+    if (!currentPrice && holdingForm.price_source === 'manual') {
+      nextErrors.current_price = 'Current price is required for manual pricing.'
+    }
     if (!fxRateToInr) nextErrors.fx_rate_to_inr = 'FX rate is required.'
 
     ;[
@@ -955,7 +969,7 @@ export default function StocksPage() {
         fx_rate_to_inr: fxRateToInr || null,
         quantity,
         avg_buy_price: avgBuyPrice,
-        current_price: currentPrice,
+        ...(currentPrice ? { current_price: currentPrice } : {}),
         sector: backendSector || null,
         notes: notes || null,
         as_of_date: asOfDate || null,
@@ -1167,20 +1181,34 @@ export default function StocksPage() {
         </div>
       </div>
 
-      {/* ── TOP NAVIGATION TABS (HOLDINGS / TRANSACTIONS) ── */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800">
+      {/* ── TOP NAVIGATION TABS (AI VIEW / HOLDINGS / TRANSACTIONS) ── */}
+      <div className="flex overflow-x-auto border-b border-slate-200 dark:border-slate-800">
+        <button
+          type="button"
+          onClick={() => setPageTab('ai')}
+          className={[
+            'flex shrink-0 items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-all',
+            pageTab === 'ai'
+              ? 'border-teal-500 text-teal-600 dark:text-teal-400'
+              : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white',
+          ].join(' ')}
+        >
+          <Icon name="ai" className="h-4 w-4" />
+          <span>AI View</span>
+        </button>
+
         <button
           type="button"
           onClick={() => setPageTab('holdings')}
           className={[
-            'flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-all',
+            'flex shrink-0 items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-all',
             pageTab === 'holdings'
               ? 'border-teal-500 text-teal-600 dark:text-teal-400'
               : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white',
           ].join(' ')}
         >
           <Icon name="stocks" className="h-4 w-4" />
-          <span>Holdings & Positions</span>
+          <span>Stocks</span>
           <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
             {openHoldings.length}
           </span>
@@ -1190,19 +1218,22 @@ export default function StocksPage() {
           type="button"
           onClick={() => setPageTab('transactions')}
           className={[
-            'flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-all',
+            'flex shrink-0 items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 transition-all',
             pageTab === 'transactions'
               ? 'border-teal-500 text-teal-600 dark:text-teal-400'
               : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-white',
           ].join(' ')}
         >
           <Icon name="analytics" className="h-4 w-4" />
-          <span>All Transactions Ledger</span>
+          <span>Transactions Ledger</span>
           <span className="rounded-full bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
             {transactions.length}
           </span>
         </button>
       </div>
+
+      {/* ── TAB CONTENT: AI VIEW ── */}
+      {pageTab === 'ai' ? <StocksAIView /> : null}
 
       {/* ── TAB CONTENT: TRANSACTIONS LEDGER ── */}
       {pageTab === 'transactions' ? (
@@ -2767,6 +2798,13 @@ export default function StocksPage() {
                           ...current,
                           asset_type: nextType,
                           exchange_symbol: nextType === 'mutual_fund' ? '' : current.exchange_symbol,
+                          exchange: nextType === 'mutual_fund' ? 'AMFI' : current.exchange,
+                          price_source:
+                            nextType === 'mutual_fund'
+                              ? 'mfapi'
+                              : current.price_source === 'mfapi'
+                                ? 'yfinance'
+                                : current.price_source,
                           sector: nextType === 'gold' && !current.sector ? 'Gold' : current.sector,
                         }))
                       }}
@@ -2895,7 +2933,7 @@ export default function StocksPage() {
                         setHoldingForm((current) => ({ ...current, current_price: event.target.value }))
                       }
                       placeholder="1650"
-                      disabled={editingHoldingId !== null && holdingForm.price_source !== 'manual'}
+                      disabled={holdingForm.price_source !== 'manual'}
                       className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white disabled:opacity-60"
                     />
                   </FormField>
@@ -2919,7 +2957,7 @@ export default function StocksPage() {
                         onChange={(event) =>
                           setHoldingForm((current) => ({ ...current, exchange_symbol: event.target.value.trim() }))
                         }
-                        placeholder="122639 (PPFAS) / 120292 (ICICI)"
+                        placeholder="122639 (PPFAS) / 120754 (ICICI)"
                         className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                         autoComplete="off"
                       />

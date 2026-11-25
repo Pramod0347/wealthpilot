@@ -1,5 +1,16 @@
-const DEFAULT_API_BASE_URL = 'http://localhost:8000'
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
+const DEFAULT_API_BASE_URL =
+  typeof window === 'undefined'
+    ? 'http://localhost:8000'
+    : `${window.location.protocol}//${window.location.hostname}:8000`
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
+const isLocalApiHost = /^(https?:\/\/)(?:localhost|127\.0\.0\.1)(?=[:/]|$)/
+
+export const API_BASE_URL =
+  typeof window !== 'undefined' &&
+  window.location.hostname !== 'localhost' &&
+  window.location.hostname !== '127.0.0.1'
+    ? configuredApiBaseUrl.replace(isLocalApiHost, `$1${window.location.hostname}`)
+    : configuredApiBaseUrl
 
 export type WealthBucketItem = {
   id: number
@@ -566,6 +577,427 @@ export type FriendLoanSummary = {
   active_friends_count: number
   settled_count: number
   overdue_count: number
+}
+
+export type ResearchSearchResult = {
+  symbol: string
+  display_symbol: string
+  name: string
+  asset_type: 'STOCK' | 'ETF'
+  exchange: string
+  sector: string | null
+  market_cap_category: string | null
+}
+
+export type CompanyOverview = {
+  symbol: string
+  display_symbol: string
+  name: string
+  asset_type: 'STOCK' | 'ETF'
+  exchange: string
+  currency: string
+  sector: string | null
+  industry: string | null
+  website: string | null
+  description: string | null
+  current_price: number | null
+  change: number | null
+  change_percent: number | null
+  day_high: number | null
+  day_low: number | null
+  fifty_two_week_high: number | null
+  fifty_two_week_low: number | null
+  volume: number | null
+  avg_volume: number | null
+  market_cap: number | null
+  last_updated: string | null
+}
+
+export type FinancialStatementRow = {
+  period: string
+  revenue?: number | null
+  operating_income?: number | null
+  net_income?: number | null
+  eps?: number | null
+  operating_cashflow?: number | null
+  free_cashflow?: number | null
+}
+
+export type PeerComparisonItem = {
+  symbol: string
+  name: string
+  pe_trailing: number | null
+  price_to_book: number | null
+  roe: number | null
+  market_cap_cr: number | null
+  dividend_yield: number | null
+}
+
+export type CompanyFundamentals = {
+  symbol: string
+  currency: string
+  reporting_period: string
+  source: string
+  last_updated: string
+  data_quality_notes: string[]
+  pe_trailing: number | null
+  pe_forward: number | null
+  price_to_book: number | null
+  ev_to_ebitda: number | null
+  peg_ratio: number | null
+  book_value: number | null
+  market_cap: number | null
+  market_cap_cr: number | null
+  revenue_growth_yoy: number | null
+  earnings_growth_yoy: number | null
+  operating_margin: number | null
+  profit_margin: number | null
+  gross_margin: number | null
+  roe: number | null
+  roce: number | null
+  roa: number | null
+  total_debt: number | null
+  total_debt_cr: number | null
+  total_cash: number | null
+  total_cash_cr: number | null
+  debt_to_equity: number | null
+  debt_to_equity_ratio: number | null
+  current_ratio: number | null
+  quick_ratio: number | null
+  interest_coverage: number | null
+  operating_cashflow_cr: number | null
+  free_cashflow_cr: number | null
+  dividend_rate: number | null
+  dividend_yield: number | null
+  eps_trailing: number | null
+  eps_forward: number | null
+  beta: number | null
+  annual_statements: FinancialStatementRow[]
+  quarterly_statements: FinancialStatementRow[]
+  peers: PeerComparisonItem[]
+}
+
+export type MovingAverageStat = {
+  period_days: number
+  value: number | null
+  distance_pct: number | null
+  status: string
+}
+
+export type CompanyTechnicals = {
+  symbol: string
+  current_price: number | null
+  sma_20: MovingAverageStat | null
+  sma_50: MovingAverageStat | null
+  sma_200: MovingAverageStat | null
+  rsi_14: number | null
+  rsi_condition: string | null
+  macd_line: number | null
+  macd_signal: number | null
+  macd_hist: number | null
+  macd_status: string | null
+  volume_20d_avg: number | null
+  volume_latest: number | null
+  volume_ratio: number | null
+  pivot_point: number | null
+  support_1: number | null
+  support_2: number | null
+  resistance_1: number | null
+  resistance_2: number | null
+  trend_short_term: string | null
+  trend_long_term: string | null
+  last_updated: string | null
+}
+
+export type RiskIndicator = {
+  name: string
+  category: string
+  status: string
+  value_display: string
+  explanation: string
+}
+
+export type CompanyRisk = {
+  symbol: string
+  volatility_1y_annualized: number | null
+  max_drawdown_1y: number | null
+  beta: number | null
+  debt_to_equity: number | null
+  current_ratio: number | null
+  leverage_risk: string | null
+  liquidity_risk: string | null
+  overall_risk_rating: string | null
+  risk_indicators: RiskIndicator[]
+  last_updated: string | null
+}
+
+export type ValuationScenario = {
+  scenario: string
+  target_pe: number
+  target_price: number
+  implied_upside_pct: number
+  description: string
+}
+
+export type CompanyValuationScenarios = {
+  symbol: string
+  current_price: number | null
+  trailing_pe: number | null
+  trailing_eps: number | null
+  price_to_book: number | null
+  book_value: number | null
+  graham_number: number | null
+  scenarios: ValuationScenario[]
+  peers: PeerComparisonItem[]
+  last_updated: string | null
+}
+
+export type CompanyResearchBundle = {
+  symbol: string
+  overview: CompanyOverview
+  fundamentals: CompanyFundamentals
+  technicals: CompanyTechnicals
+  valuation: CompanyValuationScenarios
+  risk: CompanyRisk
+  last_updated: string
+}
+
+export type AIResearchTone = 'positive' | 'neutral' | 'negative'
+
+export type AIResearchPoint = {
+  title: string
+  detail: string
+  tone: AIResearchTone
+  source_ids: string[]
+}
+
+export type AIAnalystCall = {
+  broker: string
+  call: 'buy' | 'hold' | 'sell'
+  target_price: number | null
+  source_id: string
+}
+
+export type AIResearchContent = {
+  stance: 'bullish' | 'neutral' | 'bearish'
+  headline: string
+  performance: AIResearchPoint[]
+  news: AIResearchPoint[]
+  analyst_calls: AIAnalystCall[]
+  bull_points: string[]
+  bear_points: string[]
+}
+
+export type AIResearchSource = {
+  id: string
+  name: string
+  title: string | null
+  data_as_of: string | null
+  url: string | null
+}
+
+export type AnalystConsensus = {
+  rating: string | null
+  analysts_count: number | null
+  target_mean: number | null
+  target_high: number | null
+  target_low: number | null
+  current_price: number | null
+  upside_pct: number | null
+}
+
+export type AIResearchReport = {
+  id: number
+  symbol: string
+  company_name: string
+  asset_type: string
+  model_id: string
+  prompt_version: string
+  created_at: string
+  evidence_as_of: string
+  evidence_sources: AIResearchSource[]
+  consensus: AnalystConsensus | null
+  report: AIResearchContent
+  cached: boolean
+}
+
+// ── AI portfolio & spending insights ──
+
+export type InsightCategory = 'portfolio' | 'stocks' | 'spending' | 'savings' | 'goals'
+export type InsightTone = 'positive' | 'neutral' | 'warning' | 'negative'
+export type StockVerdict = 'has_potential' | 'mixed' | 'weak'
+
+export type InsightItem = {
+  category: InsightCategory
+  tone: InsightTone
+  title: string
+  detail: string
+  symbol: string | null
+}
+
+export type StockWatchItem = {
+  symbol: string
+  verdict: StockVerdict
+  reason: string
+  key_signals: string[]
+}
+
+export type InsightHoldingFact = {
+  symbol: string
+  name: string
+  asset_type: string
+  weight_pct: number
+  return_pct: number
+  signals: Record<string, number | string | null>
+}
+
+export type PortfolioInsights = {
+  id: number
+  created_at: string
+  model_id: string
+  cached: boolean
+  spending_month: string | null
+  holdings: InsightHoldingFact[]
+  content: {
+    headline: string
+    overall_tone: 'positive' | 'neutral' | 'caution' | 'concern'
+    insights: InsightItem[]
+    stock_watch: StockWatchItem[]
+  }
+}
+
+export type MarketIndexItem = {
+  name: string
+  symbol: string
+  price: number | null
+  change: number | null
+  change_pct: number | null
+  currency: string
+  matching_etf: string | null
+  status: string
+}
+
+export type MarketMoverItem = {
+  symbol: string
+  display_symbol: string
+  name: string
+  sector: string | null
+  price: number | null
+  change: number | null
+  change_pct: number | null
+  volume_display: string | null
+}
+
+export type MarketNewsItem = {
+  id: string
+  title: string
+  summary: string
+  source: string
+  published_at: string
+  category: string
+  sentiment: 'BULLISH' | 'NEUTRAL' | 'BEARISH'
+  related_symbols: string[]
+  url?: string | null
+}
+
+export type MarketMoveExplainer = {
+  direction: 'UP' | 'DOWN' | 'FLAT' | 'UNKNOWN'
+  headline: string
+  summary: string
+  reasons: { text: string; source_ids: string[] }[]
+  index_moves: string[]
+  generated_by: 'AI' | 'HEADLINES'
+}
+
+export type MarketNewsFeed = {
+  explainer: MarketMoveExplainer | null
+  items: MarketNewsItem[]
+  last_updated: string
+}
+
+export type AIMarketPulse = {
+  sentiment: string
+  headline: string
+  summary: string
+  key_drivers: string[]
+  last_updated: string
+}
+
+export type ResearchHomeData = {
+  indices: MarketIndexItem[]
+  top_gainers: MarketMoverItem[]
+  top_losers: MarketMoverItem[]
+  most_active: MarketMoverItem[]
+  ai_pulse: AIMarketPulse
+  latest_news: MarketNewsItem[]
+  last_updated: string
+}
+
+export type CompanyFinancialRatios = CompanyFundamentals
+
+export type ResearchWatchlistItem = {
+  id: number
+  watchlist_id: number
+  symbol: string
+  display_symbol?: string
+  name: string
+  asset_type: 'STOCK' | 'ETF'
+  notes: string | null
+  target_price: number | string | null
+  added_price: number | string | null
+  current_price: number | null
+  change: number | null
+  change_percent: number | null
+  has_saved_thesis?: boolean
+  created_at: string
+}
+
+export type ResearchWatchlist = {
+  id: number
+  name: string
+  description: string | null
+  is_default: boolean
+  created_at: string
+  updated_at: string
+  items: ResearchWatchlistItem[]
+}
+
+export type SavedResearchNote = {
+  id: number
+  symbol: string
+  company_name: string
+  title: string
+  thesis: string
+  rating: 'BULLISH' | 'NEUTRAL' | 'BEARISH'
+  target_price: number | string | null
+  horizon: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type ResearchWatchlistPayload = {
+  name: string
+  description?: string | null
+  is_default?: boolean
+}
+
+export type ResearchWatchlistItemPayload = {
+  symbol: string
+  name: string
+  asset_type?: 'STOCK' | 'ETF'
+  notes?: string | null
+  target_price?: number | string | null
+  added_price?: number | string | null
+}
+
+export type SavedResearchNotePayload = {
+  symbol: string
+  company_name: string
+  title: string
+  thesis: string
+  rating: 'BULLISH' | 'NEUTRAL' | 'BEARISH'
+  target_price?: number | string | null
+  horizon?: string | null
 }
 
 export type CashflowEntry = {
@@ -1651,4 +2083,384 @@ export function checkAuth() {
 
 export function logoutUser() {
   return apiFetch<{ authenticated: boolean }>('/api/auth/logout', { method: 'POST' })
+}
+
+// ─── Research Workspace APIs ───────────────────────────────────────────────────
+
+export function getResearchHomeData(signal?: AbortSignal, refresh = false) {
+  const refreshQuery = refresh ? '?refresh=true' : ''
+  return apiFetch<ResearchHomeData>(`/api/research/home${refreshQuery}`, { signal, cache: 'no-store' })
+}
+
+export function getMarketNewsFeed(signal?: AbortSignal, refresh = false) {
+  const refreshQuery = refresh ? '?refresh=true' : ''
+  return apiFetch<MarketNewsFeed>(`/api/research/market-news${refreshQuery}`, { signal, cache: 'no-store' })
+}
+
+export function searchResearchSymbols(query: string, assetType = 'ALL', signal?: AbortSignal) {
+  const qs = new URLSearchParams({ q: query, asset_type: assetType })
+  return apiFetch<ResearchSearchResult[]>(`/api/research/search?${qs}`, { signal })
+}
+
+export function getCompanyResearchBundle(symbol: string, signal?: AbortSignal, refresh = false) {
+  const refreshQuery = refresh ? '?refresh=true' : ''
+  return apiFetch<CompanyResearchBundle>(
+    `/api/research/asset/${encodeURIComponent(symbol)}${refreshQuery}`,
+    { signal, cache: 'no-store' },
+  )
+}
+
+export function getAIResearchReports(symbol: string, signal?: AbortSignal) {
+  return apiFetch<AIResearchReport[]>(
+    `/api/research/asset/${encodeURIComponent(symbol)}/ai-reports`,
+    { signal, cache: 'no-store' },
+  )
+}
+
+export function generateAIResearchReport(symbol: string, refresh = false) {
+  const refreshQuery = refresh ? '?refresh=true' : ''
+  return apiFetch<AIResearchReport>(
+    `/api/research/asset/${encodeURIComponent(symbol)}/ai-reports${refreshQuery}`,
+    { method: 'POST', cache: 'no-store' },
+  )
+}
+
+// ── Stocks → AI View ────────────────────────────────────────────────────────
+
+export type ConcentrationLevel = 'well_diversified' | 'moderately_concentrated' | 'concentrated'
+
+export type AllocationSlice = {
+  key: string
+  label: string
+  value: number
+  invested: number
+  pnl: number
+  return_pct: number | null
+  weight_pct: number
+  share_pct: number
+  holdings_count: number
+  symbols: string[]
+  weight_change_1m_pp: number | null
+  weight_change_3m_pp: number | null
+}
+
+export type HoldingSlice = {
+  id: number
+  symbol: string
+  market_symbol: string
+  name: string
+  instrument: string
+  asset_class: string
+  sector: string
+  industry: string
+  market_cap: string
+  style: string
+  theme: string | null
+  rationale: string | null
+  classified_by: 'ai' | 'user' | 'pending'
+  value: number
+  invested: number
+  pnl: number
+  return_pct: number | null
+  weight_pct: number
+  pnl_contribution_pct: number | null
+}
+
+export type ConcentrationMetrics = {
+  level: ConcentrationLevel
+  reasons: string[]
+  direct_equity_pct: number
+  largest_stock: string | null
+  top1_weight_pct: number
+  top3_weight_pct: number
+  top5_weight_pct: number
+  effective_holdings: number
+  largest_sector: string | null
+  largest_sector_weight_pct: number
+  equity_sector_count: number
+  holdings_count: number
+}
+
+export type HistoryPoint = {
+  date: string
+  value: number
+  invested: number
+  exposures: Record<string, number>
+  sectors: Record<string, number>
+}
+
+export type StocksAIView = {
+  as_of: string
+  total_value: number
+  total_invested: number
+  total_pnl: number
+  total_return_pct: number | null
+  exposures: AllocationSlice[]
+  instruments: AllocationSlice[]
+  sectors: AllocationSlice[]
+  market_caps: AllocationSlice[]
+  styles: AllocationSlice[]
+  holdings: HoldingSlice[]
+  classification: { classified: number; total: number; error: string | null }
+  concentration: ConcentrationMetrics
+  history: HistoryPoint[]
+  history_since: string | null
+  history_rebuilt: boolean
+  history_notes: string[]
+}
+
+export type ClassificationOptions = {
+  asset_class: string[]
+  sector: string[]
+  market_cap: string[]
+  style: string[]
+}
+
+export type ClassificationOverride = {
+  asset_class?: string
+  sector?: string
+  industry?: string
+  market_cap?: string
+  style?: string
+  reset_to_ai?: boolean
+}
+
+export function refreshClassifications() {
+  return apiFetch<StocksAIView>('/api/portfolio/classifications/refresh', { method: 'POST', cache: 'no-store' })
+}
+
+export function getClassificationOptions(signal?: AbortSignal) {
+  return apiFetch<ClassificationOptions>('/api/portfolio/classifications/options', { signal })
+}
+
+export function overrideClassification(marketSymbol: string, payload: ClassificationOverride) {
+  return apiFetch<StocksAIView>(`/api/portfolio/classifications/${encodeURIComponent(marketSymbol)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+    cache: 'no-store',
+  })
+}
+
+export type SectorTake = {
+  sector: string
+  stance: 'overweight' | 'balanced' | 'underweight'
+  outlook: 'positive' | 'neutral' | 'cautious'
+  comment: string
+}
+
+export type SectorInsights = {
+  id: number
+  created_at: string
+  model_id: string
+  cached: boolean
+  concentration_level: ConcentrationLevel
+  content: {
+    headline: string
+    summary: string
+    sectors: SectorTake[]
+    risks: { title: string; detail: string }[]
+    ideas: { title: string; detail: string }[]
+    missing_sectors: string[]
+  }
+}
+
+export function getStocksAIView(signal?: AbortSignal) {
+  return apiFetch<StocksAIView>('/api/portfolio/ai-view', { signal, cache: 'no-store' })
+}
+
+export function rebuildHoldingHistory() {
+  return apiFetch<StocksAIView>('/api/portfolio/history/rebuild', { method: 'POST', cache: 'no-store' })
+}
+
+export function getLatestSectorInsights(signal?: AbortSignal) {
+  return apiFetch<SectorInsights | null>('/api/insights/sectors/latest', { signal, cache: 'no-store' })
+}
+
+export function generateSectorInsights(refresh = false) {
+  return apiFetch<SectorInsights>(`/api/insights/sectors${refresh ? '?refresh=true' : ''}`, {
+    method: 'POST',
+    cache: 'no-store',
+  })
+}
+
+// ── Financial Analytics (AI) ────────────────────────────────────────────────
+
+export type PillarKey = 'savings' | 'emergency' | 'credit' | 'investing' | 'goals'
+
+export type FinancialHealthMetrics = {
+  as_of: string
+  score: number
+  grade: 'Excellent' | 'Good' | 'Fair' | 'Needs work'
+  pillars: { key: PillarKey; label: string; score: number; metric: string; detail: string }[]
+  net_worth: number
+  total_assets: number
+  total_liabilities: number
+  asset_mix: { key: string; label: string; value: number; pct: number }[]
+  investment_exposure: { key: string; label: string; value: number; pct: number }[]
+  months: { month: string; income: number; expense: number; savings: number; savings_rate: number | null }[]
+  months_used: number
+  avg_income: number
+  avg_expense: number
+  avg_surplus: number
+  avg_savings_rate: number | null
+  emergency_months: number | null
+  liquid_cash: number
+  categories: {
+    category: string
+    avg_monthly: number
+    share_of_spend_pct: number
+    share_of_income_pct: number | null
+    last_month: number
+    change_vs_avg_pct: number | null
+  }[]
+  income_sources: { key: string; label: string; value: number; pct: number }[]
+  cards: {
+    ref: string
+    name: string
+    limit: number
+    used: number
+    utilization_pct: number
+    due: number
+    due_date: string | null
+    status: string
+  }[]
+  card_utilization_pct: number | null
+  goals: {
+    ref: string
+    name: string
+    target: number
+    current: number
+    progress_pct: number
+    status: string
+    months_remaining: number | null
+    required_monthly: number | null
+    required_pct_of_surplus: number | null
+  }[]
+  data_gaps: string[]
+}
+
+export type SpendType = 'need' | 'want' | 'saving' | 'debt'
+export type SurplusBucket = 'emergency_fund' | 'goals' | 'investing' | 'debt_paydown' | 'lifestyle'
+
+export type FinancialAIReport = {
+  id: number
+  created_at: string
+  model_id: string
+  cached: boolean
+  score_at_generation: number
+  content: {
+    headline: string
+    summary: string
+    pillars: { key: PillarKey; verdict: 'strong' | 'okay' | 'weak'; insight: string; action: string }[]
+    priorities: { title: string; detail: string; impact: 'high' | 'medium' | 'low'; pillar: PillarKey }[]
+    surplus_plan: { bucket: SurplusBucket; pct: number; monthly_amount: number; reason: string }[]
+    spending_types: { category: string; type: SpendType }[]
+    spend_split: { type: SpendType; share_of_spend_pct: number; share_of_income_pct: number | null }[]
+    spending_insight: string
+    goal_notes: { goal_ref: string; note: string }[]
+    watchouts: string[]
+  }
+}
+
+export function getFinancialHealth(signal?: AbortSignal) {
+  return apiFetch<FinancialHealthMetrics>('/api/analytics/health', { signal, cache: 'no-store' })
+}
+
+export function getLatestFinancialAI(signal?: AbortSignal) {
+  return apiFetch<FinancialAIReport | null>('/api/analytics/ai/latest', { signal, cache: 'no-store' })
+}
+
+export function generateFinancialAI(refresh = false) {
+  return apiFetch<FinancialAIReport>(`/api/analytics/ai${refresh ? '?refresh=true' : ''}`, { method: 'POST', cache: 'no-store' })
+}
+
+export function getLatestPortfolioInsights(signal?: AbortSignal) {
+  return apiFetch<PortfolioInsights | null>('/api/insights/latest', { signal, cache: 'no-store' })
+}
+
+export function generatePortfolioInsights(refresh = false) {
+  return apiFetch<PortfolioInsights>(`/api/insights${refresh ? '?refresh=true' : ''}`, {
+    method: 'POST',
+    cache: 'no-store',
+  })
+}
+
+export function getCompanyOverview(symbol: string, signal?: AbortSignal) {
+  return apiFetch<CompanyOverview>(`/api/research/overview/${encodeURIComponent(symbol)}`, { signal })
+}
+
+export function getCompanyFinancialRatios(symbol: string, signal?: AbortSignal) {
+  return apiFetch<CompanyFinancialRatios>(`/api/research/financials/${encodeURIComponent(symbol)}`, { signal })
+}
+
+export function getCompanyFundamentals(symbol: string, signal?: AbortSignal) {
+  return apiFetch<CompanyFundamentals>(`/api/research/fundamentals/${encodeURIComponent(symbol)}`, { signal })
+}
+
+export function getCompanyTechnicals(symbol: string, signal?: AbortSignal) {
+  return apiFetch<CompanyTechnicals>(`/api/research/technicals/${encodeURIComponent(symbol)}`, { signal })
+}
+
+export function getCompanyRisk(symbol: string, signal?: AbortSignal) {
+  return apiFetch<CompanyRisk>(`/api/research/risk/${encodeURIComponent(symbol)}`, { signal })
+}
+
+export function getCompanyValuation(symbol: string, signal?: AbortSignal) {
+  return apiFetch<CompanyValuationScenarios>(`/api/research/valuation/${encodeURIComponent(symbol)}`, { signal })
+}
+
+export function getResearchWatchlists(signal?: AbortSignal) {
+  return apiFetch<ResearchWatchlist[]>('/api/research/watchlists', { signal })
+}
+
+export function createResearchWatchlist(payload: ResearchWatchlistPayload) {
+  return apiFetch<ResearchWatchlist>('/api/research/watchlists', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateResearchWatchlist(id: number, payload: Partial<ResearchWatchlistPayload>) {
+  return apiFetch<ResearchWatchlist>(`/api/research/watchlists/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteResearchWatchlist(id: number) {
+  return apiFetch<void>(`/api/research/watchlists/${id}`, { method: 'DELETE' })
+}
+
+export function addResearchWatchlistItem(watchlistId: number, payload: ResearchWatchlistItemPayload) {
+  return apiFetch<ResearchWatchlistItem>(`/api/research/watchlists/${watchlistId}/items`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteResearchWatchlistItem(watchlistId: number, itemId: number) {
+  return apiFetch<void>(`/api/research/watchlists/${watchlistId}/items/${itemId}`, { method: 'DELETE' })
+}
+
+export function getSavedResearchNotes(symbol?: string, signal?: AbortSignal) {
+  const qs = symbol ? `?symbol=${encodeURIComponent(symbol)}` : ''
+  return apiFetch<SavedResearchNote[]>(`/api/research/notes${qs}`, { signal })
+}
+
+export function createSavedResearchNote(payload: SavedResearchNotePayload) {
+  return apiFetch<SavedResearchNote>('/api/research/notes', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateSavedResearchNote(id: number, payload: Partial<SavedResearchNotePayload>) {
+  return apiFetch<SavedResearchNote>(`/api/research/notes/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteSavedResearchNote(id: number) {
+  return apiFetch<void>(`/api/research/notes/${id}`, { method: 'DELETE' })
 }

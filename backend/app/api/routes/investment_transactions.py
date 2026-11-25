@@ -17,7 +17,17 @@ from app.services.investment_transactions_service import (
     recalculate_holding,
     serialize_transaction,
 )
+from app.services.holding_history_service import invalidate_holding_history
 from app.services.portfolio_snapshot_service import upsert_today_snapshot
+
+
+def _after_ledger_change(db: Session, holding_id: int) -> None:
+    """Ledger edits change past positions: drop the holding's history and refresh today's totals."""
+    try:
+        invalidate_holding_history(db, holding_id)
+        upsert_today_snapshot(db)
+    except Exception:
+        db.rollback()
 
 router = APIRouter(prefix="/investment-transactions", tags=["investment transactions"])
 
@@ -54,10 +64,7 @@ def create_transaction(investment_id: int, payload: InvestmentTransactionCreate,
         db.rollback()
         raise
     row = _row(db, row.id)
-    try:
-        upsert_today_snapshot(db)
-    except Exception:
-        pass
+    _after_ledger_change(db, investment_id)
     return serialize_transaction(row, calculate_realized_pnl(db, row))
 
 
@@ -73,6 +80,7 @@ def update_transaction(transaction_id: int, payload: InvestmentTransactionUpdate
     except Exception:
         db.rollback()
         raise
+    _after_ledger_change(db, row.investment_id)
     updated = _row(db, transaction_id)
     return serialize_transaction(updated, calculate_realized_pnl(db, updated))
 
@@ -81,6 +89,7 @@ def update_transaction(transaction_id: int, payload: InvestmentTransactionUpdate
 def delete_transaction(transaction_id: int, db: Session = Depends(get_db)):
     row = _row(db, transaction_id)
     holding = row.investment
+    holding_id = holding.id
     try:
         db.delete(row)
         db.flush()
@@ -89,4 +98,5 @@ def delete_transaction(transaction_id: int, db: Session = Depends(get_db)):
     except Exception:
         db.rollback()
         raise
+    _after_ledger_change(db, holding_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

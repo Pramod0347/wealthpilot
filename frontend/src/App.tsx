@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
 import Dashboard from './components/Dashboard'
-import AnalyticsPage from './components/AnalyticsPage'
+import FinancialAnalyticsPage from './components/analytics/FinancialAnalyticsPage'
 import StocksPage from './components/StocksPage'
+import ResearchPage from './components/ResearchPage'
 import CreditCardsPage from './components/CreditCardsPage'
 import BanksPage from './components/BanksPage'
 import DepositsPage from './components/DepositsPage'
@@ -20,7 +22,7 @@ import { Icon, type IconName } from './components/Icon'
 import { ApiError, checkAuth, checkServerHealth, getStoredAuthToken, loginUser, logoutUser, setStoredAuthToken } from './lib/api'
 import { queryKeys } from './queries/queryKeys'
 
-type PageKey = 'dashboard' | 'stocks' | 'banks' | 'deposits' | 'pfepf' | 'cards' | 'transactions' | 'analytics' | 'goals' | 'tax' | 'reports'
+type PageKey = 'dashboard' | 'stocks' | 'research' | 'banks' | 'deposits' | 'pfepf' | 'cards' | 'transactions' | 'analytics' | 'goals' | 'tax' | 'reports'
 type BootstrapState =
   | 'checking_server'
   | 'server_warming'
@@ -46,6 +48,7 @@ const mobilePrimaryNav: NavItem[] = [
 ]
 
 const mobileMoreNav: NavItem[] = [
+  { key: 'research', label: 'Research', icon: 'research' },
   { key: 'pfepf', label: 'PF / EPF', icon: 'pfepf' },
   { key: 'transactions', label: 'Cashflow', icon: 'transactions' },
   { key: 'analytics', label: 'Analytics', icon: 'analytics' },
@@ -55,8 +58,30 @@ const mobileMoreNav: NavItem[] = [
   { key: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
+const PAGE_PATHS: Record<PageKey, string> = {
+  dashboard: '/',
+  stocks: '/stocks',
+  research: '/research',
+  banks: '/banks',
+  deposits: '/deposits',
+  pfepf: '/pf-epf',
+  cards: '/credit-cards',
+  transactions: '/cashflow',
+  analytics: '/analytics',
+  goals: '/goals',
+  tax: '/tax',
+  reports: '/reports',
+}
+
+function pageFromPath(pathname: string): PageKey | null {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname
+  if (normalized === '/dashboard') return 'dashboard'
+  const match = (Object.entries(PAGE_PATHS) as [PageKey, string][]).find(([, path]) => path === normalized)
+  return match ? match[0] : null
+}
+
 function isPageKey(value: NavItem['key']): value is PageKey {
-  return ['dashboard', 'stocks', 'banks', 'deposits', 'pfepf', 'cards', 'transactions', 'analytics', 'goals', 'tax', 'reports'].includes(value)
+  return value in PAGE_PATHS
 }
 
 const HEALTH_RETRY_MS = 3_000
@@ -71,7 +96,17 @@ function wait(ms: number) {
 
 export default function App() {
   const queryClient = useQueryClient()
-  const [activePage, setActivePage] = useState<PageKey>('dashboard')
+  const location = useLocation()
+  const navigate = useNavigate()
+  const routedPage = pageFromPath(location.pathname)
+  const activePage: PageKey = routedPage ?? 'dashboard'
+  const setActivePage = useCallback(
+    (page: PageKey) => {
+      const path = PAGE_PATHS[page]
+      if (path !== location.pathname) navigate(path)
+    },
+    [navigate, location.pathname],
+  )
   const [bootstrapState, setBootstrapState] = useState<BootstrapState>('checking_server')
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false)
@@ -199,6 +234,11 @@ export default function App() {
       subtitle: 'Indian stocks, US stocks, ETFs, gold, and mutual funds',
       content: <StocksPage />,
     },
+    research: {
+      title: 'Research Workspace',
+      subtitle: 'Indian stocks & ETFs, fundamentals, charts, watchlists & saved thesis',
+      content: <ResearchPage />,
+    },
     banks: {
       title: 'Banks',
       subtitle: 'Cash accounts and balances across your banks',
@@ -226,8 +266,8 @@ export default function App() {
     },
     analytics: {
       title: 'Financial Analytics',
-      subtitle: 'Net worth, risk, allocation, cashflow, and credit health',
-      content: <AnalyticsPage />,
+      subtitle: 'AI-powered financial health: score, priorities, spending and surplus plan',
+      content: <FinancialAnalyticsPage />,
     },
     goals: {
       title: 'Goals',
@@ -274,6 +314,10 @@ export default function App() {
 
   if (bootstrapState === 'unauthenticated') {
     return <LoginPage onLogin={handleLogin} initialError={authError} />
+  }
+
+  if (routedPage === null) {
+    return <Navigate to={PAGE_PATHS.dashboard} replace />
   }
 
   return (

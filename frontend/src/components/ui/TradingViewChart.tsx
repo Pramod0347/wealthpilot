@@ -79,7 +79,41 @@ type NavBar = {
   value: number
 }
 
+type PivotLevels = {
+  pivot_point: number | null
+  support_1: number | null
+  support_2: number | null
+  resistance_1: number | null
+  resistance_2: number | null
+  last_updated: string | null
+}
+
 type RangeKey = '1W' | '1M' | '3M' | '6M' | '1Y' | '3Y' | '5Y' | 'ALL'
+
+function isValidOHLCVBar(bar: OHLCVBar): boolean {
+  return (
+    typeof bar.time === 'string' &&
+    Number.isFinite(Date.parse(bar.time)) &&
+    [bar.open, bar.high, bar.low, bar.close, bar.volume].every(
+      (value) => typeof value === 'number' && Number.isFinite(value),
+    ) &&
+    bar.open > 0 &&
+    bar.high > 0 &&
+    bar.low > 0 &&
+    bar.close > 0 &&
+    bar.volume >= 0
+  )
+}
+
+function isValidNavBar(bar: NavBar): boolean {
+  return (
+    typeof bar.time === 'string' &&
+    Number.isFinite(Date.parse(bar.time)) &&
+    typeof bar.value === 'number' &&
+    Number.isFinite(bar.value) &&
+    bar.value > 0
+  )
+}
 
 const RANGE_OPTIONS: { label: string; value: RangeKey }[] = [
   { label: '1W', value: '1W' },
@@ -108,6 +142,13 @@ export type TradingViewChartProps = {
   className?: string
   showToolbar?: boolean
   allowSymbolChange?: boolean  // kept for API compat, unused in this implementation
+}
+
+function getTechnicalSymbol(symbol: string, exchangeSymbol?: string | null, exchange?: string | null) {
+  const rawSymbol = (exchangeSymbol || symbol).trim().toUpperCase()
+  if (!rawSymbol) return ''
+  if (rawSymbol.endsWith('.NS') || rawSymbol.endsWith('.BO')) return rawSymbol
+  return `${rawSymbol}${exchange?.toUpperCase() === 'BSE' ? '.BO' : '.NS'}`
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -153,6 +194,10 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null)
   const candlePriceLineRef = useRef<IPriceLine | null>(null)
   const areaPriceLineRef = useRef<IPriceLine | null>(null)
+  const candleCurrentPriceLineRef = useRef<IPriceLine | null>(null)
+  const areaCurrentPriceLineRef = useRef<IPriceLine | null>(null)
+  const candlePivotLinesRef = useRef<Record<string, IPriceLine>>({})
+  const areaPivotLinesRef = useRef<Record<string, IPriceLine>>({})
 
   const [range, setRange] = useState<RangeKey>('1Y')
   const [chartType, setChartType] = useState<'candle' | 'area'>('area')
@@ -160,8 +205,13 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('')
   const [ohlcvData, setOhlcvData] = useState<OHLCVBar[]>([])
   const [navData, setNavData] = useState<NavBar[]>([])
+  const [pivotLevels, setPivotLevels] = useState<PivotLevels | null>(null)
+  const [pivotLevelsLoading, setPivotLevelsLoading] = useState(false)
+  const [pivotLevelsUnavailable, setPivotLevelsUnavailable] = useState(false)
+  const [showSupportResistanceLines, setShowSupportResistanceLines] = useState(false)
 
   const isMutualFund = assetType === 'mutual_fund'
+  const technicalSymbol = getTechnicalSymbol(symbol, exchangeSymbol, exchange)
 
   const tvSymbol = getTradingViewSymbol({ symbol, exchangeSymbol, exchange, country })
   const tickertapeUrl = getTickertapeUrl(symbol)
@@ -170,15 +220,32 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
 
   // ── Fetch data from our backend ────────────────────────────────────────────
   const fetchData = useCallback(async (selectedRange: RangeKey) => {
-    if (!holdingId) return
+    const targetSymbol = exchangeSymbol || symbol
+    if (!holdingId && !targetSymbol) return
     setStatus('loading')
     setErrorMsg('')
     try {
-      const data = await apiFetch(`/api/holdings/${holdingId}/price-history?range=${selectedRange}`)
+      const endpoint = holdingId
+        ? `/api/holdings/${holdingId}/price-history?range=${selectedRange}`
+        : `/api/research/price-history?symbol=${encodeURIComponent(targetSymbol!)}&range=${selectedRange}`
+      const data = await apiFetch<unknown>(endpoint)
+      if (!Array.isArray(data)) {
+        throw new Error('Price history response was not a list.')
+      }
       if (isMutualFund) {
-        setNavData(data as NavBar[])
+        const validRows = data.filter(
+          (row): row is NavBar =>
+            row !== null && typeof row === 'object' && isValidNavBar(row as NavBar),
+        )
+        if (validRows.length === 0) throw new Error('No valid NAV history is available.')
+        setNavData(validRows)
       } else {
-        setOhlcvData(data as OHLCVBar[])
+        const validRows = data.filter(
+          (row): row is OHLCVBar =>
+            row !== null && typeof row === 'object' && isValidOHLCVBar(row as OHLCVBar),
+        )
+        if (validRows.length === 0) throw new Error('No valid price history is available.')
+        setOhlcvData(validRows)
       }
       setStatus('success')
     } catch (err: unknown) {
@@ -186,12 +253,52 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
       setErrorMsg(msg)
       setStatus('error')
     }
-  }, [holdingId, isMutualFund])
+  }, [holdingId, symbol, exchangeSymbol, isMutualFund])
 
   // ── Trigger fetch when range or holding changes ────────────────────────────
   useEffect(() => {
     void fetchData(range)
   }, [fetchData, range])
+
+  useEffect(() => {
+    if (isMutualFund || country === 'US' || !technicalSymbol) {
+      setPivotLevels(null)
+      setPivotLevelsLoading(false)
+      setPivotLevelsUnavailable(false)
+      return
+    }
+
+    const controller = new AbortController()
+    setPivotLevels(null)
+    setPivotLevelsLoading(true)
+    setPivotLevelsUnavailable(false)
+
+    const technicalsEndpoint = holdingId
+      ? `/api/holdings/${holdingId}/technicals`
+      : `/api/research/technicals/${encodeURIComponent(technicalSymbol)}`
+    apiFetch<PivotLevels & { symbol: string }>(
+      technicalsEndpoint,
+      { signal: controller.signal },
+    )
+      .then((levels) => {
+        setPivotLevels(levels)
+        setPivotLevelsUnavailable(
+          ![levels.support_1, levels.support_2, levels.resistance_1, levels.resistance_2]
+            .some((value) => typeof value === 'number' && Number.isFinite(value)),
+        )
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setPivotLevels(null)
+          setPivotLevelsUnavailable(true)
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setPivotLevelsLoading(false)
+      })
+
+    return () => controller.abort()
+  }, [country, holdingId, isMutualFund, technicalSymbol])
 
   // ── Create/destroy chart when container mounts/unmounts ───────────────────
   useEffect(() => {
@@ -283,6 +390,10 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
       volumeSeriesRef.current = null
       candlePriceLineRef.current = null
       areaPriceLineRef.current = null
+      candleCurrentPriceLineRef.current = null
+      areaCurrentPriceLineRef.current = null
+      candlePivotLinesRef.current = {}
+      areaPivotLinesRef.current = {}
     }
   }, [isDark, height])
 
@@ -413,10 +524,167 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
     }
   }, [numericAvgBuy, isDark, ohlcvData, navData])
 
+  const numericCurrentPrice = Number(currentPrice ?? 0)
+
+  useEffect(() => {
+    const series = [candleSeriesRef.current, areaSeriesRef.current]
+    const refs = [candleCurrentPriceLineRef, areaCurrentPriceLineRef]
+    if (!Number.isFinite(numericCurrentPrice) || numericCurrentPrice <= 0) {
+      series.forEach((chartSeries, index) => {
+        const line = refs[index].current
+        if (chartSeries && line) chartSeries.removePriceLine(line)
+        refs[index].current = null
+      })
+      return
+    }
+
+    const options = {
+      price: numericCurrentPrice,
+      color: isDark ? '#38bdf8' : '#0284c7',
+      lineWidth: 1 as const,
+      lineStyle: LineStyle.Solid,
+      axisLabelVisible: true,
+      title: 'LTP',
+    }
+    series.forEach((chartSeries, index) => {
+      if (!chartSeries) return
+      const line = refs[index].current
+      if (line) line.applyOptions(options)
+      else refs[index].current = chartSeries.createPriceLine(options)
+    })
+  }, [numericCurrentPrice, isDark, ohlcvData, navData])
+
+  useEffect(() => {
+    const specs = [
+      { key: 'resistance_2', title: 'R2', value: pivotLevels?.resistance_2, color: '#f43f5e' },
+      { key: 'resistance_1', title: 'R1', value: pivotLevels?.resistance_1, color: '#fb7185' },
+      { key: 'support_1', title: 'S1', value: pivotLevels?.support_1, color: '#34d399' },
+      { key: 'support_2', title: 'S2', value: pivotLevels?.support_2, color: '#10b981' },
+    ] as const
+    const visibleSpecs = specs.filter(
+      (spec): spec is (typeof specs)[number] & { value: number } =>
+        showSupportResistanceLines &&
+        typeof spec.value === 'number' &&
+        Number.isFinite(spec.value) &&
+        spec.value > 0,
+    )
+
+    const updateLines = (
+      series: ISeriesApi<'Candlestick'> | ISeriesApi<'Area'> | null,
+      refs: Record<string, IPriceLine>,
+    ) => {
+      if (!series) return
+      const activeKeys = new Set<string>(visibleSpecs.map((spec) => spec.key))
+      for (const [key, line] of Object.entries(refs)) {
+        if (!activeKeys.has(key)) {
+          series.removePriceLine(line)
+          delete refs[key]
+        }
+      }
+
+      for (const spec of visibleSpecs) {
+        const options = {
+          price: spec.value,
+          color: spec.color,
+          lineWidth: 1 as const,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: spec.title,
+        }
+        const line = refs[spec.key]
+        if (line) line.applyOptions(options)
+        else refs[spec.key] = series.createPriceLine(options)
+      }
+    }
+
+    updateLines(candleSeriesRef.current, candlePivotLinesRef.current)
+    updateLines(areaSeriesRef.current, areaPivotLinesRef.current)
+  }, [pivotLevels, isDark, ohlcvData, navData, showSupportResistanceLines])
+
   const containerHeight = typeof height === 'number' ? `${height}px` : height
+  const levelCards: Array<{
+    key: string
+    label: string
+    value: number | null
+    color: string
+  }> = [
+    { key: 'resistance_2', label: 'R2', value: pivotLevels?.resistance_2 ?? null, color: 'text-rose-500' },
+    { key: 'resistance_1', label: 'R1', value: pivotLevels?.resistance_1 ?? null, color: 'text-rose-400' },
+    { key: 'average_buy', label: 'Buy price', value: Number.isFinite(numericAvgBuy) && numericAvgBuy > 0 ? numericAvgBuy : null, color: 'text-amber-500' },
+    { key: 'current_price', label: 'Current price', value: Number.isFinite(numericCurrentPrice) && numericCurrentPrice > 0 ? numericCurrentPrice : null, color: 'text-sky-500' },
+    { key: 'support_1', label: 'S1', value: pivotLevels?.support_1 ?? null, color: 'text-emerald-500' },
+    { key: 'support_2', label: 'S2', value: pivotLevels?.support_2 ?? null, color: 'text-emerald-600' },
+  ]
 
   return (
     <div className={`flex flex-col gap-2.5 ${className}`}>
+      {!isMutualFund && country !== 'US' && (
+        <section
+          aria-label="Key price levels"
+          className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3 dark:border-slate-800 dark:bg-slate-900/70"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100">Key price levels</h3>
+              <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                Daily pivots from Yahoo Finance
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {(pivotLevelsLoading || pivotLevelsUnavailable) && (
+                <span className="text-[10px] text-slate-400">
+                  {pivotLevelsLoading ? 'Loading levels…' : 'Levels unavailable'}
+                </span>
+              )}
+              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                Show S/R lines
+              </span>
+              <button
+                type="button"
+                aria-label={`${showSupportResistanceLines ? 'Hide' : 'Show'} all support and resistance lines`}
+                aria-pressed={showSupportResistanceLines}
+                disabled={pivotLevelsLoading || pivotLevelsUnavailable}
+                onClick={() => setShowSupportResistanceLines((visible) => !visible)}
+                className={[
+                  'relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+                  showSupportResistanceLines ? 'bg-teal-500' : 'bg-slate-300 dark:bg-slate-700',
+                ].join(' ')}
+              >
+                <span
+                  className={[
+                    'absolute left-0.5 top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform',
+                    showSupportResistanceLines ? 'translate-x-5' : 'translate-x-0',
+                  ].join(' ')}
+                />
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+            {levelCards.map((level) => {
+              const isAvailable = level.value !== null && Number.isFinite(level.value)
+              return (
+                <div
+                  key={level.key}
+                  className="min-w-0 rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 dark:border-slate-800 dark:bg-slate-950/60"
+                >
+                  <div className={`truncate text-[10px] font-semibold ${level.color}`}>{level.label}</div>
+                  <div className="truncate font-mono text-xs font-bold text-slate-800 dark:text-slate-100">
+                    {isAvailable
+                      ? formatNativeMoney(level.value!, currency || 'INR')
+                      : pivotLevelsLoading && level.key !== 'average_buy' && level.key !== 'current_price'
+                        ? '…'
+                        : '—'}
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+          <p className="mt-2 text-[10px] text-slate-400">
+            Informational technical levels only; not a forecast or personalized sell/hold recommendation.
+          </p>
+        </section>
+      )}
+
       {/* Toolbar: Range + Purchase Highlight + Chart type toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         {/* Range pills */}
@@ -439,20 +707,6 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Purchase value highlight indicator */}
-          {numericAvgBuy > 0 && (
-            <div
-              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-700 dark:border-amber-500/20 dark:text-amber-300"
-              title={`Purchase price (Avg Buy): ${formatNativeMoney(numericAvgBuy, currency || (country === 'US' ? 'USD' : 'INR'))}`}
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
-              <span className="text-[11px] font-medium opacity-80">Avg Buy:</span>
-              <span className="font-mono font-bold">
-                {formatNativeMoney(numericAvgBuy, currency || (country === 'US' ? 'USD' : 'INR'))}
-              </span>
-            </div>
-          )}
-
           {/* Chart type toggle (only for stocks/ETFs) */}
           {!isMutualFund && (
             <div className="flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 dark:border-slate-800 dark:bg-slate-900">

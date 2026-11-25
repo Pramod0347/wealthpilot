@@ -31,6 +31,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { Icon } from './Icon'
+import BankLogo from './BankLogo'
 import PrivateValue from './ui/PrivateValue'
 import BottomSheet from './ui/BottomSheet'
 import {
@@ -1314,7 +1315,7 @@ export default function CreditCardsPage() {
           </div>
         ) : viewMode === 'cards' ? (
           /* ── Fintech Sleek Compact Smart Cards Grid ────────────────── */
-          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {filteredAndSortedCards.map((card) => {
               const theme = getCreditCardBrandTheme(card.bank_name, card.card_name)
               const tone = buildStatusTone(card.status)
@@ -1337,8 +1338,9 @@ export default function CreditCardsPage() {
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-mono tracking-wider text-white/70 uppercase font-bold">
-                            {theme.logoText}
+                          <BankLogo bankName={card.bank_name} cardName={card.card_name} className="h-6 w-6 rounded-md p-1" />
+                          <span className="truncate text-[10px] font-mono tracking-wider text-white/70 uppercase font-bold">
+                            {card.bank_name}
                           </span>
                           <span className="text-[10px] text-white/40">•</span>
                           <span className="text-[11px] font-mono font-medium text-white/80">
@@ -1483,9 +1485,7 @@ export default function CreditCardsPage() {
                     <tr key={card.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
                       <td className="py-4 pl-5 pr-4">
                         <div className="flex items-center gap-3">
-                          <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br ${theme.gradient} text-white font-mono text-[10px] font-bold shadow-sm`}>
-                            {card.bank_name.slice(0, 2).toUpperCase()}
-                          </div>
+                          <BankLogo bankName={card.bank_name} cardName={card.card_name} className="h-9 w-9 rounded-xl shadow-sm" />
                           <div>
                             <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5 text-xs sm:text-sm">
                               <span>{card.card_name}</span>

@@ -115,6 +115,13 @@ def upsert_today_snapshot(db: Session) -> PortfolioSnapshotRead:
 
     db.commit()
     db.refresh(snapshot)
+    try:
+        from app.services.holding_history_service import upsert_today_holding_snapshots
+
+        upsert_today_holding_snapshots(db)
+    except Exception:
+        logger.exception("Failed to write today's holding snapshots")
+        db.rollback()
     return PortfolioSnapshotRead.model_validate(snapshot)
 
 

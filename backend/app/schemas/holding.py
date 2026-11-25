@@ -29,7 +29,7 @@ class HoldingBase(BaseModel):
 
 
 class HoldingCreate(HoldingBase):
-    pass
+    current_price: Decimal = Decimal("0")
 
 
 class HoldingUpdate(BaseModel):
@@ -115,4 +115,3 @@ class HoldingsAnalyticsResponse(BaseModel):
     sector_allocation: list[AllocationItem] = Field(default_factory=list)
     top_gainers: list[HoldingAnalyticsItem] = Field(default_factory=list)
     top_losers: list[HoldingAnalyticsItem] = Field(default_factory=list)
-

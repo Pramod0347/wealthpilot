@@ -15,10 +15,12 @@ from app.api.routes.friend_loans import router as friend_loans_router
 from app.api.routes.goals import router as goals_router
 from app.api.routes.holdings import router as holdings_router
 from app.api.routes.home_contributions import router as home_contributions_router
+from app.api.routes.insights import router as insights_router
 from app.api.routes.investment_transactions import router as investment_transactions_router
 from app.api.routes.portfolio import router as portfolio_router
 from app.api.routes.market import router as market_router
 from app.api.routes.reports import router as reports_router
+from app.api.routes.research import router as research_router
 from app.api.routes.tax import router as tax_router
 from app.core.config import settings
 
@@ -26,6 +28,13 @@ _LOCAL_ORIGINS = [
     "http://localhost:5173",
     "http://127.0.0.1:5173",
 ]
+_LOCAL_NETWORK_ORIGIN_REGEX = (
+    r"^https?://(?:"
+    r"10(?:\.\d{1,3}){3}|"
+    r"192\.168(?:\.\d{1,3}){2}|"
+    r"172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}"
+    r"):5173$"
+)
 
 
 def _normalize_origin(url: str) -> str:
@@ -53,6 +62,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=_build_allowed_origins(),
+    allow_origin_regex=_LOCAL_NETWORK_ORIGIN_REGEX if not _IS_PRODUCTION else None,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
@@ -77,6 +87,8 @@ app.include_router(portfolio_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(dashboard_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(market_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(reports_router, prefix="/api", dependencies=_PROTECTED)
+app.include_router(research_router, prefix="/api", dependencies=_PROTECTED)
+app.include_router(insights_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(tax_router, prefix="/api", dependencies=_PROTECTED)
 
 

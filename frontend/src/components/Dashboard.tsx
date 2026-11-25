@@ -11,7 +11,9 @@ import {
   ResponsiveContainer,
 } from 'recharts'
 import { Icon, type IconName } from './Icon'
+import BankLogo from './BankLogo'
 import PortfolioPerformanceChart from './ui/PortfolioPerformanceChart'
+import AIInsightsCard from './AIInsightsCard'
 import PrivateValue from './ui/PrivateValue'
 import WealthBucketModal from './ui/WealthBucketModal'
 import {
@@ -1047,6 +1049,9 @@ export default function Dashboard({
         </div>
       </div>
 
+      {/* ── AI INSIGHTS ── */}
+      <AIInsightsCard />
+
       {/* ── ROW 2: SIX BALANCED STAT METRIC CARDS ── */}
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6 sm:gap-5">
         {/* 1. Total Portfolio */}
@@ -1652,11 +1657,14 @@ export default function Dashboard({
                   return (
                     <div key={account.id} className="py-3.5 first:pt-0 last:pb-0">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
-                            {account.bank_name}
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <BankLogo bankName={account.bank_name} className="h-8 w-8 rounded-lg shadow-sm" />
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
+                              {account.bank_name}
+                            </div>
+                            <div className="mt-0.5 text-xs font-medium text-slate-400">{account.account_type}</div>
                           </div>
-                          <div className="mt-0.5 text-xs font-medium text-slate-400">{account.account_type}</div>
                         </div>
                         <div className="text-right">
                           <div className="font-mono text-sm font-semibold tabular-nums text-slate-900 dark:text-white">
@@ -1715,12 +1723,15 @@ export default function Dashboard({
                   return (
                     <div key={card.id} className="py-3.5 first:pt-0 last:pb-0">
                       <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
-                            {card.card_name}
-                          </div>
-                          <div className="mt-0.5 text-xs font-medium text-slate-400">
-                            {card.bank_name} ••{card.last4} · {card.status === 'paid' ? 'Paid' : daysInfo.label}
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <BankLogo bankName={card.bank_name} cardName={card.card_name} className="h-8 w-8 rounded-lg shadow-sm" />
+                          <div className="min-w-0">
+                            <div className="truncate text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
+                              {card.card_name}
+                            </div>
+                            <div className="mt-0.5 text-xs font-medium text-slate-400">
+                              {card.bank_name} ••{card.last4} · {card.status === 'paid' ? 'Paid' : daysInfo.label}
+                            </div>
                           </div>
                         </div>
                         <div className="text-right">

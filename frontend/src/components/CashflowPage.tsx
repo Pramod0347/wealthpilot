@@ -336,6 +336,7 @@ export default function TransactionsHubPage() {
   // Current active month (for present month entry & live pacing)
   const currentMonth = useMemo(() => currentMonthString(), [])
   const lastMonth = useMemo(() => getPreviousMonthString(currentMonth), [currentMonth])
+  const [selectedLedgerMonth, setSelectedLedgerMonth] = useState(currentMonth)
 
   // Selected month for past explorer
   const [historicalExplorerMonth, setHistoricalExplorerMonth] = useState(lastMonth)
@@ -484,7 +485,7 @@ export default function TransactionsHubPage() {
 
   // ── Queries ─────────────────────────────────────────────────────────────────
   const monthsQuery = useCashflowMonthsQuery()
-  const currentMonthEntriesQuery = useCashflowEntriesQuery(currentMonth)
+  const currentMonthEntriesQuery = useCashflowEntriesQuery(selectedLedgerMonth)
   const currentMonthSummaryQuery = useCashflowSummaryQuery(currentMonth)
 
   // Last Month Summary for pacing comparison
@@ -500,7 +501,7 @@ export default function TransactionsHubPage() {
   const friendLoansSummary = friendLoansSummaryQuery.data
 
   const months = monthsQuery.data ?? []
-  const currentEntries = (currentMonthEntriesQuery.data as CashflowEntry[] | undefined) ?? []
+  const selectedMonthEntries = (currentMonthEntriesQuery.data as CashflowEntry[] | undefined) ?? []
   const currentSummary = (currentMonthSummaryQuery.data as CashflowSummary | undefined) ?? null
   const lastMonthSummary = (lastMonthSummaryQuery.data as CashflowSummary | undefined) ?? null
 
@@ -709,7 +710,7 @@ export default function TransactionsHubPage() {
 
   // Filtered live entries for present month
   const filteredCurrentEntries = useMemo(() => {
-    return currentEntries.filter((entry) => {
+    return selectedMonthEntries.filter((entry) => {
       if (liveTypeFilter !== 'all' && entry.entry_type !== liveTypeFilter) return false
       if (liveCategoryFilter !== 'all' && entry.category !== liveCategoryFilter) return false
       if (liveSearchQuery.trim()) {
@@ -721,7 +722,7 @@ export default function TransactionsHubPage() {
       }
       return true
     })
-  }, [currentEntries, liveTypeFilter, liveCategoryFilter, liveSearchQuery])
+  }, [selectedMonthEntries, liveTypeFilter, liveCategoryFilter, liveSearchQuery])
 
   // Completed months list for historical explorer
   const completedMonthsList = useMemo(() => {
@@ -1024,6 +1025,7 @@ export default function TransactionsHubPage() {
       }
 
       setIsModalOpen(false)
+      setSelectedLedgerMonth(payload.month)
       await refreshData()
       resetForm(currentMonth)
     } catch (error) {
@@ -1361,7 +1363,7 @@ export default function TransactionsHubPage() {
             <button
               type="button"
               onClick={() => {
-                resetForm(currentMonth)
+                resetForm(selectedLedgerMonth)
                 setIsModalOpen(true)
               }}
               className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-500 hover:to-emerald-500 px-4 text-xs font-bold text-white shadow-sm transition active:scale-95"
@@ -1637,15 +1639,30 @@ export default function TransactionsHubPage() {
                 <div className="space-y-0.5">
                   <h3 className="text-sm font-bold tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
                     <Receipt className="h-4 w-4 text-teal-500" />
-                    {formatMonthLabel(currentMonth)} Transactions Ledger
+                    {formatMonthLabel(selectedLedgerMonth)} Transactions Ledger
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Live recorded entries in the current active billing cycle ({currentEntries.length} total).
+                    {selectedLedgerMonth === currentMonth
+                      ? `Live recorded entries in the current active billing cycle (${selectedMonthEntries.length} total).`
+                      : `Transactions recorded in ${formatMonthLabel(selectedLedgerMonth)} (${selectedMonthEntries.length} total).`}
                   </p>
                 </div>
 
                 {/* Filter and search controls */}
                 <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex h-8 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-800 dark:text-slate-400">
+                    <Calendar className="h-3.5 w-3.5" />
+                    <span>Month</span>
+                    <input
+                      aria-label="View transactions for month"
+                      type="month"
+                      value={selectedLedgerMonth}
+                      onChange={(event) => {
+                        if (event.target.value) setSelectedLedgerMonth(event.target.value)
+                      }}
+                      className="min-w-0 bg-transparent text-xs font-semibold text-slate-900 outline-none dark:text-slate-100"
+                    />
+                  </label>
                   <div className="relative">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                     <input
@@ -1679,7 +1696,7 @@ export default function TransactionsHubPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      resetForm(currentMonth)
+                      resetForm(selectedLedgerMonth)
                       setIsModalOpen(true)
                     }}
                     className="inline-flex h-8 items-center gap-1 rounded-lg bg-teal-600 hover:bg-teal-500 px-2.5 text-xs font-bold text-white shadow-sm transition active:scale-95"
@@ -1694,13 +1711,13 @@ export default function TransactionsHubPage() {
                 <div className="rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 p-8 text-center">
                   <Receipt className="mx-auto h-8 w-8 text-slate-400 mb-2" />
                   <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                    {currentEntries.length === 0
-                      ? `No transactions recorded for ${formatMonthLabel(currentMonth)} yet.`
+                    {selectedMonthEntries.length === 0
+                      ? `No transactions recorded for ${formatMonthLabel(selectedLedgerMonth)} yet.`
                       : 'No transactions match your current filters.'}
                   </h4>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                    {currentEntries.length === 0
-                      ? 'Use "+ Add Entry" or click any quick-add chip above to record your first transaction.'
+                    {selectedMonthEntries.length === 0
+                      ? 'Use "+ Add Entry" to record a transaction for this month.'
                       : 'Try clearing your search query or switching filters.'}
                   </p>
                 </div>

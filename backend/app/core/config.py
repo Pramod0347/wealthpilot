@@ -22,6 +22,11 @@ class Settings(BaseSettings):
     owner_phone: str = ""
     # HMAC signing key for session cookies — generate with: python -c "import secrets; print(secrets.token_hex(32))"
     secret_key: str = "changeme-use-secrets-token-hex-32-in-production"
+    # Server-side Gemini credentials; never expose these through frontend settings.
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash"
+    # Used automatically when the main model is overloaded or times out.
+    gemini_fallback_model: str = "gemini-3.5-flash-lite"
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),

@@ -11,6 +11,7 @@ import {
 } from '../lib/api'
 import { formatINR, formatINRShort } from '../lib/format'
 import { Icon } from './Icon'
+import BankLogo from './BankLogo'
 import PrivateValue from './ui/PrivateValue'
 import BottomSheet from './ui/BottomSheet'
 import { usePrivacyMode } from '../context/PrivacyContext'
@@ -1088,7 +1089,7 @@ export default function BanksPage() {
                             brand.logoBadge,
                           ].join(' ')}
                         >
-                          {brand.logoText}
+                          <BankLogo bankName={account.bank_name} className="h-8 w-8 rounded-xl p-1.5" />
                         </div>
                         <div>
                           <div className="font-bold text-sm text-white tracking-tight">
@@ -1203,7 +1204,7 @@ export default function BanksPage() {
                               brand.logoBadge,
                             ].join(' ')}
                           >
-                            {brand.logoText}
+                            <BankLogo bankName={account.bank_name} className="h-7 w-7 rounded-lg p-1" />
                           </div>
                           <div>
                             <div className="font-bold text-slate-900 dark:text-white">

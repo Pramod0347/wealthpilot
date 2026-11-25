@@ -3,13 +3,24 @@ Price history service: fetches OHLCV history from yfinance or MFAPI for charting
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+import logging
+import math
+from datetime import date, datetime, timedelta, timezone
 
-from .market_price_service import _load_yfinance
+from .market_price_service import _load_yfinance, normalize_mf_scheme_code
 
+logger = logging.getLogger(__name__)
 
 class PriceHistoryError(Exception):
     pass
+
+
+def _finite_float(value: object, fallback: float | None = None) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return fallback
+    return parsed if math.isfinite(parsed) else fallback
 
 
 PERIOD_MAP: dict[str, str] = {
@@ -34,6 +45,10 @@ INTERVAL_MAP: dict[str, str] = {
     "ALL": "1mo",
 }
 
+# Production In-Memory Cache: key -> (timestamp, rows)
+_PRICE_HISTORY_CACHE: dict[str, tuple[datetime, list[dict]]] = {}
+PRICE_HISTORY_CACHE_TTL_SECONDS = 900  # 15 minutes
+
 
 def fetch_price_history(
     exchange_symbol: str,
@@ -42,21 +57,38 @@ def fetch_price_history(
     """
     Returns a list of OHLCV dicts:
         {"time": "YYYY-MM-DD", "open": f, "high": f, "low": f, "close": f, "volume": f}
-    Raises PriceHistoryError if data is unavailable.
+    Uses an in-memory cache with 15-minute TTL to prevent external Yahoo Finance rate-limiting.
     """
-    period = PERIOD_MAP.get(range_key.upper(), "1y")
-    interval = INTERVAL_MAP.get(range_key.upper(), "1d")
+    clean_sym = exchange_symbol.strip().upper()
+    clean_range = range_key.strip().upper()
+    cache_key = f"{clean_sym}:{clean_range}"
+    now = datetime.now(timezone.utc)
+
+    # 1. Return fresh cached history if available
+    if cache_key in _PRICE_HISTORY_CACHE:
+        cached_time, cached_rows = _PRICE_HISTORY_CACHE[cache_key]
+        if (now - cached_time).total_seconds() < PRICE_HISTORY_CACHE_TTL_SECONDS:
+            return cached_rows
+
+    period = PERIOD_MAP.get(clean_range, "1y")
+    interval = INTERVAL_MAP.get(clean_range, "1d")
 
     yf = _load_yfinance()
-    ticker = yf.Ticker(exchange_symbol)
+    ticker = yf.Ticker(clean_sym)
 
     try:
         hist = ticker.history(period=period, interval=interval, auto_adjust=True)
     except Exception as exc:
-        raise PriceHistoryError(f"Failed to fetch history for {exchange_symbol}: {exc}") from exc
+        # Fall back to stale cache if external provider fails
+        if cache_key in _PRICE_HISTORY_CACHE:
+            logger.warning(f"Yahoo Finance failed for {clean_sym}, serving stale cache: {exc}")
+            return _PRICE_HISTORY_CACHE[cache_key][1]
+        raise PriceHistoryError(f"Failed to fetch history for {clean_sym}: {exc}") from exc
 
     if hist is None or hist.empty:
-        raise PriceHistoryError(f"No price history data available for {exchange_symbol}")
+        if cache_key in _PRICE_HISTORY_CACHE:
+            return _PRICE_HISTORY_CACHE[cache_key][1]
+        raise PriceHistoryError(f"No price history data available for {clean_sym}")
 
     rows: list[dict] = []
     for ts, row in hist.iterrows():
@@ -67,13 +99,16 @@ def fetch_price_history(
             else:
                 day_str = str(ts)[:10]
 
-            close_val = float(row.get("Close", row.get("close", 0)) or 0)
-            open_val = float(row.get("Open", row.get("open", close_val)) or close_val)
-            high_val = float(row.get("High", row.get("high", close_val)) or close_val)
-            low_val = float(row.get("Low", row.get("low", close_val)) or close_val)
-            vol_val = float(row.get("Volume", row.get("volume", 0)) or 0)
+            close_val = _finite_float(row.get("Close", row.get("close")))
+            if close_val is None or close_val <= 0:
+                continue
 
-            if close_val <= 0:
+            open_val = _finite_float(row.get("Open", row.get("open")), close_val)
+            high_val = _finite_float(row.get("High", row.get("high")), close_val)
+            low_val = _finite_float(row.get("Low", row.get("low")), close_val)
+            vol_val = _finite_float(row.get("Volume", row.get("volume")), 0)
+
+            if open_val is None or high_val is None or low_val is None or vol_val is None:
                 continue
 
             rows.append({
@@ -88,7 +123,9 @@ def fetch_price_history(
             continue
 
     if not rows:
-        raise PriceHistoryError(f"Price history data was empty after processing for {exchange_symbol}")
+        if cache_key in _PRICE_HISTORY_CACHE:
+            return _PRICE_HISTORY_CACHE[cache_key][1]
+        raise PriceHistoryError(f"Price history data was empty after processing for {clean_sym}")
 
     # Deduplicate by date (keep last) and sort ascending
     seen: dict[str, dict] = {}
@@ -96,6 +133,8 @@ def fetch_price_history(
         seen[r["time"]] = r
     rows = sorted(seen.values(), key=lambda r: r["time"])
 
+    # Cache processed rows
+    _PRICE_HISTORY_CACHE[cache_key] = (now, rows)
     return rows
 
 
@@ -107,7 +146,7 @@ def fetch_mf_nav_history(scheme_code: str, range_key: str = "1Y") -> list[dict]:
     import json
     import urllib.request
 
-    clean_code = scheme_code.strip()
+    clean_code = normalize_mf_scheme_code(scheme_code)
     url = f"https://api.mfapi.in/mf/{clean_code}"
 
     try:
@@ -136,8 +175,8 @@ def fetch_mf_nav_history(scheme_code: str, range_key: str = "1Y") -> list[dict]:
             parsed_date = date(int(y), int(m), int(d))
             if parsed_date < cutoff_date:
                 continue
-            nav = float(entry["nav"])
-            if nav <= 0:
+            nav = _finite_float(entry["nav"])
+            if nav is None or nav <= 0:
                 continue
             rows.append({"time": parsed_date.isoformat(), "value": round(nav, 4)})
         except Exception:
@@ -145,4 +184,3 @@ def fetch_mf_nav_history(scheme_code: str, range_key: str = "1Y") -> list[dict]:
 
     rows.sort(key=lambda r: r["time"])
     return rows
-
