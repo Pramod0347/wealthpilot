@@ -16,6 +16,18 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for the home server deployment setup using Ve
 
 ## Run
 
+### Docker (frontend, backend, and PostgreSQL)
+
+Start Docker Desktop, then run from the repository root:
+
+```bash
+docker compose up -d --build
+```
+
+Open [http://localhost:5173](http://localhost:5173). For start/stop commands,
+configuration details, troubleshooting, and a guide to reusing this pattern in
+other projects, see [DOCKER_SETUP.md](DOCKER_SETUP.md).
+
 ### Frontend
 
 ```bash

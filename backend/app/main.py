@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -23,6 +25,8 @@ from app.api.routes.reports import router as reports_router
 from app.api.routes.research import router as research_router
 from app.api.routes.tax import router as tax_router
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 _LOCAL_ORIGINS = [
     "http://localhost:5173",
@@ -102,7 +106,6 @@ def auto_migrate_holdings():
         from app.services.holdings_service import KNOWN_AUTO_TICKERS, normalize_holding_location_fields
         from app.services.market_price_service import fetch_latest_market_price
 
-        dump_lines = []
         with SessionLocal() as db:
             holdings = db.query(Holding).all()
             for h in holdings:
@@ -118,15 +121,10 @@ def auto_migrate_holdings():
                                 h.current_price = price
                                 h.last_price_refreshed_at = datetime.now(timezone.utc)
                         except Exception as p_err:
-                            dump_lines.append(f"Price fetch error for {sym}: {p_err}")
-                dump_lines.append(f"id={h.id} sym={h.symbol} type={h.asset_type} exch_sym={h.exchange_symbol} src={h.price_source} price={h.current_price}")
+                            logger.warning("Price refresh failed for %s: %s", sym, p_err)
             db.commit()
-
-        with open("/Users/pramodgoudar/.gemini/antigravity/brain/0626d531-e8b4-4d7c-9c20-de0f60cb14b8/scratch/holdings_dump.txt", "w") as f:
-            f.write("\n".join(dump_lines))
-    except Exception as e:
-        with open("/Users/pramodgoudar/.gemini/antigravity/brain/0626d531-e8b4-4d7c-9c20-de0f60cb14b8/scratch/holdings_dump.txt", "w") as f:
-            f.write(f"Startup error: {e}")
+    except Exception:
+        logger.exception("Could not refresh known holding market data on startup")
 
 
 @app.on_event("startup")

@@ -2,7 +2,7 @@ const DEFAULT_API_BASE_URL =
   typeof window === 'undefined'
     ? 'http://localhost:8000'
     : `${window.location.protocol}//${window.location.hostname}:8000`
-const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL || DEFAULT_API_BASE_URL
+const configuredApiBaseUrl = import.meta.env.VITE_API_BASE_URL ?? DEFAULT_API_BASE_URL
 const isLocalApiHost = /^(https?:\/\/)(?:localhost|127\.0\.0\.1)(?=[:/]|$)/
 
 export const API_BASE_URL =

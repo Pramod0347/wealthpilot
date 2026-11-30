@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-wealthpilot_db}
+      POSTGRES_USER: ${POSTGRES_USER:-wealthpilot_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wealthpilot_dev_password}
+    volumes:
+      - postgres_data_v18:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      APP_ENV: development
+      DEV_AUTH_BYPASS: "true"
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-wealthpilot_user}:${POSTGRES_PASSWORD:-wealthpilot_dev_password}@db:5432/${POSTGRES_DB:-wealthpilot_db}
+      SECRET_KEY: ${SECRET_KEY:-docker-development-only-not-for-production}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ""
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5173:80"
+
+volumes:
+  postgres_data_v18:
