@@ -2,10 +2,49 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+class IPOListing(BaseModel):
+    id: str
+    name: str
+    board: Literal["mainboard", "sme"]
+    status: Literal["upcoming", "open", "closed"]
+    gmp: float | None = None
+    gmp_percent: float | None = None
+    subscription_multiple: float | None = None
+    issue_price: str | None = None
+    issue_size: str | None = None
+    lot_size: int | None = None
+    open_date: str | None = None
+    close_date: str | None = None
+    allotment_date: str | None = None
+    listing_date: str | None = None
+    updated_at: str | None = None
+    source_url: str
+
+
+class IPOListingsResponse(BaseModel):
+    listings: list[IPOListing]
+    source_name: str
+    source_url: str
+    fetched_at: datetime
+
+
+class IPORiskAnalysisRequest(BaseModel):
+    listing: IPOListing
+
+
+class IPORiskAnalysis(BaseModel):
+    signal: Literal["positive", "mixed", "caution", "insufficient_data"]
+    risk_level: Literal["low", "moderate", "high", "unknown"]
+    confidence: Literal["low", "medium", "high"]
+    summary: str
+    positives: list[str]
+    risks: list[str]
+    data_gaps: list[str]
 
 
 class ResearchSearchResult(BaseModel):

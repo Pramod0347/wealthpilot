@@ -2,12 +2,14 @@ from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.emi_payment import EMIPayment
 from app.models.financial_goal import FinancialGoal
 from app.models.home_contribution import HomeContribution
+from app.models.marriage_plan import MarriageBudgetItem
 from app.schemas.emi_payment import EMIPaymentCreate, EMIPaymentRead
 from app.schemas.home_contribution import HomeContributionRead
 from app.schemas.financial_goal import (
@@ -15,6 +17,7 @@ from app.schemas.financial_goal import (
     FinancialGoalRead,
     FinancialGoalSummary,
     FinancialGoalUpdate,
+    GoalMarriageLink,
     MarkGoalAchievedRequest,
     QuickAchievementCreate,
 )
@@ -24,6 +27,7 @@ from app.services.financial_goals_service import (
     serialize_financial_goal,
     sync_home_contribution_for_house_goal,
 )
+from app.services.marriage_plan_service import get_marriage_plan
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -42,6 +46,68 @@ def _validate_goal_linked_sources(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Select at least one bank account.")
     if "fixed_savings" in source_types and not source_map.get("fixed_savings"):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Select at least one fixed savings account.")
+
+
+def _apply_marriage_link(db: Session, goal: FinancialGoal, link: GoalMarriageLink) -> None:
+    """Link the goal to the marriage budget without committing. Safe to repeat."""
+    linked = {
+        item.id: item
+        for item in db.scalars(select(MarriageBudgetItem).where(MarriageBudgetItem.linked_goal_id == goal.id))
+    }
+    previous = linked.pop(link.replaces_item_id, None)
+
+    if link.mode == "existing_item":
+        item = db.get(MarriageBudgetItem, link.item_id)
+        if item is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Marriage budget item not found")
+        if previous is not None:
+            previous.linked_goal_id = None
+        item.linked_goal_id = goal.id
+        return
+
+    if previous is not None:
+        previous.linked_goal_id = None
+    if link.mode == "none":
+        return
+    # The replaced item is gone but another is linked: an earlier attempt succeeded.
+    if previous is None and linked:
+        return
+
+    plan = get_marriage_plan(db)
+    if plan is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Create a marriage plan first.")
+    current = serialize_financial_goal(db, goal, resolve_marriage_link=False)
+    db.add(
+        MarriageBudgetItem(
+            marriage_plan_id=plan.id,
+            category=link.category,
+            title=goal.name,
+            allocated_amount=goal.target_amount,
+            spent_amount=current.resolved_current_amount,
+            linked_goal_id=goal.id,
+            notes=goal.notes,
+        )
+    )
+
+
+def _save_goal(db: Session, goal: FinancialGoal, link: GoalMarriageLink | None) -> None:
+    """Save the goal and its marriage link together, or neither."""
+    try:
+        db.add(goal)
+        db.flush()
+        if link is not None:
+            _apply_marriage_link(db, goal, link)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(goal)
+
+
+def _goal_for_request(db: Session, client_request_id: str | None) -> FinancialGoal | None:
+    if client_request_id is None:
+        return None
+    return db.scalar(select(FinancialGoal).where(FinancialGoal.client_request_id == client_request_id))
 
 
 @router.get("", response_model=list[FinancialGoalRead])
@@ -69,13 +135,24 @@ def get_goal(goal_id: int, db: Session = Depends(get_db)) -> FinancialGoalRead:
 @router.post("", response_model=FinancialGoalRead, status_code=status.HTTP_201_CREATED)
 def create_goal(payload: FinancialGoalCreate, db: Session = Depends(get_db)) -> FinancialGoalRead:
     _validate_goal_linked_sources(payload.linked_source_types, payload.linked_source_map)
-    values = payload.model_dump(exclude_none=True)
-    values["is_active"] = values.get("status", "active") in {"active", "paused"}
-    values["is_big_purchase"] = values.get("is_big_purchase", False) or (values.get("achieved_amount") or 0) >= 20000
-    goal = FinancialGoal(**values)
-    db.add(goal)
-    db.commit()
-    db.refresh(goal)
+    values = payload.model_dump(exclude={"marriage_link"})
+    values["is_active"] = payload.status in {"active", "paused"}
+    values["is_big_purchase"] = payload.is_big_purchase or (payload.achieved_amount or 0) >= 20000
+
+    goal = _goal_for_request(db, payload.client_request_id)
+    if goal is None:
+        goal = FinancialGoal(**values)
+    else:
+        # A retry of a save whose response was lost, possibly with further edits.
+        for field, value in values.items():
+            setattr(goal, field, value)
+    try:
+        _save_goal(db, goal, payload.marriage_link)
+    except IntegrityError:
+        # A simultaneous request with the same key was saved first.
+        goal = _goal_for_request(db, payload.client_request_id)
+        if goal is None:
+            raise
     if goal.goal_type == "house":
         sync_home_contribution_for_house_goal(db, goal)
     return serialize_financial_goal(db, goal)
@@ -87,7 +164,7 @@ def update_goal(goal_id: int, payload: FinancialGoalUpdate, db: Session = Depend
     if goal is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Financial goal not found")
 
-    updates = payload.model_dump(exclude_unset=True)
+    updates = payload.model_dump(exclude_unset=True, exclude={"marriage_link"})
     _validate_goal_linked_sources(
         updates.get("linked_source_types", goal.linked_source_types),
         updates.get("linked_source_map", goal.linked_source_map),
@@ -101,8 +178,7 @@ def update_goal(goal_id: int, payload: FinancialGoalUpdate, db: Session = Depend
     for field, value in updates.items():
         setattr(goal, field, value)
 
-    db.commit()
-    db.refresh(goal)
+    _save_goal(db, goal, payload.marriage_link)
     sync_home_contribution_for_house_goal(db, goal)
     return serialize_financial_goal(db, goal)
 

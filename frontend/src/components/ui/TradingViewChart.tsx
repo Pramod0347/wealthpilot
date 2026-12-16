@@ -138,6 +138,7 @@ export type TradingViewChartProps = {
   assetType?: string
   avgBuyPrice?: number | string | null
   currentPrice?: number | string | null
+  onLatestPriceChange?: (price: number) => void
   height?: number | string
   className?: string
   showToolbar?: boolean
@@ -182,6 +183,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
   assetType = 'stock',
   avgBuyPrice,
   currentPrice,
+  onLatestPriceChange,
   height = 420,
   className = '',
   showToolbar = true,
@@ -418,6 +420,9 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
 
     if (ohlcvData.length === 0) return
 
+    const latestPrice = ohlcvData[ohlcvData.length - 1]?.close
+    if (Number.isFinite(latestPrice) && latestPrice > 0) onLatestPriceChange?.(latestPrice)
+
     const candleData: CandlestickData[] = ohlcvData.map(r => ({
       time: r.time as Time,
       open: r.open,
@@ -449,7 +454,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
 
     volumeSeriesRef.current?.setData(volumeData)
     chartRef.current.timeScale().fitContent()
-  }, [ohlcvData, navData, chartType, isDark, status, isMutualFund])
+  }, [ohlcvData, navData, chartType, isDark, status, isMutualFund, onLatestPriceChange])
 
   // ── Update colours when theme changes (without full chart rebuild) ─────────
   useEffect(() => {

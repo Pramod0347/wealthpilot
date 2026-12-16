@@ -26,7 +26,9 @@ docker compose up -d --build
 
 Open [http://localhost:5173](http://localhost:5173). For start/stop commands,
 configuration details, troubleshooting, and a guide to reusing this pattern in
-other projects, see [DOCKER_SETUP.md](DOCKER_SETUP.md).
+other projects, see [DOCKER_SETUP.md](DOCKER_SETUP.md). That guide also
+explains how to develop with hot reload while running only PostgreSQL in
+Docker.
 
 ### Frontend
 
@@ -40,11 +42,14 @@ npm run dev
 
 ```bash
 cd backend
-python3 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
+
+Use Python 3.11 or newer. On this Mac, use `python3.14` explicitly; `python3`
+may refer to the older system Python 3.9.
 
 ### Backend checks
 

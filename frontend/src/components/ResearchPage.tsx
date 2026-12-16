@@ -1,71 +1,87 @@
-import { useState, useMemo, useEffect } from 'react'
-import {
-  Search,
-  TrendingUp,
-  TrendingDown,
-  Compass,
-  Plus,
-  Trash2,
-  Edit3,
-  ExternalLink,
-  Bookmark,
-  Check,
-  X,
-  ArrowUpRight,
-  ArrowDownRight,
-  Building2,
-  DollarSign,
-  PieChart,
-  ShieldAlert,
-  Percent,
-  Layers,
-  FileText,
-  Clock,
-  Sparkles,
-  Activity,
-  BarChart3,
-  Scale,
-  AlertCircle,
-  CheckCircle2,
-  Info,
-  ArrowLeft,
-  Flame,
-  Globe,
-  Newspaper,
-  RefreshCw,
-} from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  useResearchSearchQuery,
-  useResearchHomeQuery,
-  useMarketNewsQuery,
-  useCompanyResearchBundleQuery,
-  useResearchWatchlistsQuery,
-  useSavedResearchNotesQuery,
-  useAIResearchReportsQuery,
-} from '../queries/hooks'
+  Activity,
+  AlertCircle,
+  ArrowDownRight,
+  ArrowLeft,
+  ArrowUpRight,
+  BarChart3,
+  Bookmark,
+  Building2,
+  Check,
+  CheckCircle2,
+  Clock,
+  DollarSign,
+  Edit3,
+  ExternalLink,
+  FileText,
+  Flame,
+  Globe,
+  Info,
+  Layers,
+  Newspaper,
+  Percent,
+  PieChart,
+  Plus,
+  RefreshCw,
+  Scale,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from 'lucide-react'
 import {
-  createResearchWatchlist,
-  deleteResearchWatchlist,
   addResearchWatchlistItem,
-  deleteResearchWatchlistItem,
+  createResearchWatchlist,
   createSavedResearchNote,
-  updateSavedResearchNote,
+  deleteResearchWatchlist,
+  deleteResearchWatchlistItem,
   deleteSavedResearchNote,
-  getCompanyResearchBundle,
-  getResearchHomeData,
-  getMarketNewsFeed,
   generateAIResearchReport,
-  type ResearchSearchResult,
-  type ResearchWatchlist,
+  getCompanyResearchBundle,
+  getMarketNewsFeed,
+  getResearchHomeData,
+  updateSavedResearchNote,
+  type AIResearchReport,
   type SavedResearchNote,
   type SavedResearchNotePayload,
-  type AIResearchReport,
 } from '../lib/api'
+import { formatCrores, formatINR, formatNativeMoney, formatSignedPct } from '../lib/format'
+import {
+  useAIResearchReportsQuery,
+  useCompanyResearchBundleQuery,
+  useMarketNewsQuery,
+  useResearchHomeQuery,
+  useResearchSearchQuery,
+  useResearchWatchlistsQuery,
+  useSavedResearchNotesQuery,
+} from '../queries/hooks'
 import { queryKeys } from '../queries/queryKeys'
+import { primaryButtonClass, secondaryButtonClass } from '../styles/buttonStyles'
+import { Icon } from './Icon'
 import AIResearchReportView from './research/AIResearchReportView'
-import { TradingViewChart, getCleanStockSymbol, getTickertapeUrl, getTradingViewUrl, getGoogleFinanceUrl } from './ui/TradingViewChart'
-import { formatINR, formatNativeMoney, formatPct, formatSignedPct, formatCrores, getTrendClass } from '../lib/format'
+import IPOWatch from './research/IPOWatch'
+import BottomSheet from './ui/BottomSheet'
+import {
+  TradingViewChart,
+  getCleanStockSymbol,
+  getGoogleFinanceUrl,
+  getTickertapeUrl,
+  getTradingViewUrl,
+} from './ui/TradingViewChart'
+
+// ─── Design Tokens ────────────────────────────────────────────────────────────
+const LABEL = 'text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500'
+const CARD_CONTAINER =
+  'rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900/90 sm:p-7'
+const INNER_TILE =
+  'rounded-2xl border border-slate-100 bg-slate-50/80 p-4 sm:p-5 transition-colors dark:border-slate-800/60 dark:bg-slate-800/40'
+const INPUT_CLASS =
+  'w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs text-slate-900 outline-none transition-colors focus:border-teal-500 focus:bg-white dark:border-slate-800 dark:bg-slate-900 dark:text-white dark:focus:border-teal-400'
 
 const POPULAR_TICKERS = [
   { symbol: 'RELIANCE.NS', display: 'RELIANCE', name: 'Reliance' },
@@ -83,42 +99,33 @@ const POPULAR_TICKERS = [
 export default function ResearchPage() {
   const queryClient = useQueryClient()
 
-  // ── Global Research Workspace Navigation State ─────────────────────────────
-  // 1. Discover: stock/ETF screening, search, and deep individual asset analysis
-  // 2. Watchlist: saved assets, price information, and research status
-  // 3. Saved Research: previously generated reports, investment theses, and history
-  const [globalView, setGlobalView] = useState<'discover' | 'watchlist' | 'saved_research'>('discover')
+  // Workspace state
+  const [globalView, setGlobalView] = useState<'discover' | 'ipos' | 'watchlist' | 'saved_research'>('discover')
   const [isRefreshingMarketData, setIsRefreshingMarketData] = useState(false)
-
-  // Selected symbol for deep dive. When null, shows the Market Discovery Home Page!
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null)
   const [isRefreshingResearch, setIsRefreshingResearch] = useState(false)
   const [isGeneratingAIResearch, setIsGeneratingAIResearch] = useState(false)
   const [aiResearchError, setAIResearchError] = useState<string | null>(null)
   const [selectedAIReportId, setSelectedAIReportId] = useState<number | null>(null)
 
-  // Market Movers tab on the Discovery Home Page ('gainers' | 'losers' | 'active')
   const [marketMoversTab, setMarketMoversTab] = useState<'gainers' | 'losers' | 'active'>('gainers')
-
-  // News Category filter on the Discovery Home Page
   const [newsFilter, setNewsFilter] = useState<string>('ALL')
-
-  // ── Individual Asset Analysis Navigation Sub-Tabs ──────────────────────────
-  // Overview | Fundamentals | Technicals | Valuation | Risk | AI Research
-  const [assetTab, setAssetTab] = useState<'overview' | 'fundamentals' | 'technicals' | 'valuation' | 'risk' | 'ai_research'>('overview')
-
-  // Statement period toggle for Fundamentals tab (Annual vs Quarterly)
+  const [assetTab, setAssetTab] = useState<
+    'overview' | 'fundamentals' | 'technicals' | 'valuation' | 'risk' | 'ai_research'
+  >('overview')
   const [statementPeriod, setStatementPeriod] = useState<'annual' | 'quarterly'>('annual')
-
-  // Saved research sentiment filter
   const [savedSentimentFilter, setSavedSentimentFilter] = useState<'ALL' | 'BULLISH' | 'NEUTRAL' | 'BEARISH'>('ALL')
 
-  // Search Input State
+  // Search state
   const [searchQuery, setSearchQuery] = useState('')
   const [assetTypeFilter, setAssetTypeFilter] = useState<'ALL' | 'STOCK' | 'ETF'>('ALL')
   const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false)
 
-  // Watchlist modal state
+  // Feedback banner
+  const [statusMessage, setStatusMessage] = useState<string | null>(null)
+  const [bannerTone, setBannerTone] = useState<'emerald' | 'rose' | 'amber'>('emerald')
+
+  // Watchlist & note modals
   const [isAddToWatchlistOpen, setIsAddToWatchlistOpen] = useState(false)
   const [isNewWatchlistOpen, setIsNewWatchlistOpen] = useState(false)
   const [selectedWatchlistId, setSelectedWatchlistId] = useState<number | null>(null)
@@ -126,9 +133,7 @@ export default function ResearchPage() {
   const [watchlistNotesInput, setWatchlistNotesInput] = useState('')
   const [newWatchlistName, setNewWatchlistName] = useState('')
   const [newWatchlistDesc, setNewWatchlistDesc] = useState('')
-  const [watchlistActionFeedback, setWatchlistActionFeedback] = useState<string | null>(null)
 
-  // Saved research note modal state
   const [isNoteModalOpen, setIsNoteModalOpen] = useState(false)
   const [editingNote, setEditingNote] = useState<SavedResearchNote | null>(null)
   const [noteForm, setNoteForm] = useState<SavedResearchNotePayload>({
@@ -171,6 +176,11 @@ export default function ResearchPage() {
     setAIResearchError(null)
   }, [selectedSymbol])
 
+  const showNotice = (message: string, tone: 'emerald' | 'rose' | 'amber' = 'emerald') => {
+    setBannerTone(tone)
+    setStatusMessage(message)
+  }
+
   const generateAIResearch = async (refresh = false) => {
     if (!selectedSymbol) return
     setIsGeneratingAIResearch(true)
@@ -189,7 +199,6 @@ export default function ResearchPage() {
     }
   }
 
-  // Selected watchlist for the watchlist view
   const [activeWatchlistId, setActiveWatchlistId] = useState<number | null>(null)
 
   useEffect(() => {
@@ -206,46 +215,40 @@ export default function ResearchPage() {
     return watchlists.reduce((acc, wl) => acc + (wl.items?.length || 0), 0)
   }, [watchlists])
 
-  // Check if active symbol is already saved in the active watchlist
   const isAlreadyInActiveWatchlist = useMemo(() => {
     if (!activeWatchlist || !selectedSymbol) return false
     const norm = selectedSymbol.toUpperCase()
     return activeWatchlist.items.some((item) => item.symbol.toUpperCase() === norm)
   }, [activeWatchlist, selectedSymbol])
 
-  // Select a symbol from search, pills, peers, or watchlist
   const handleSelectSymbol = (sym: string, targetSubTab?: typeof assetTab) => {
     setSelectedSymbol(sym)
     setSearchQuery('')
     setIsSearchDropdownOpen(false)
     setGlobalView('discover')
-    if (targetSubTab) {
-      setAssetTab(targetSubTab)
-    } else {
-      setAssetTab('overview')
-    }
+    setAssetTab(targetSubTab ?? 'overview')
   }
 
   const refreshResearchQuote = async () => {
     if (!selectedSymbol) return
-
     setIsRefreshingResearch(true)
     try {
       const bundle = await getCompanyResearchBundle(selectedSymbol, undefined, true)
       queryClient.setQueryData(queryKeys.researchAssetBundle(selectedSymbol), bundle)
+      showNotice(`Refreshed quote for ${getCleanStockSymbol(selectedSymbol)}.`, 'emerald')
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to refresh stock data')
+      showNotice(error instanceof Error ? error.message : 'Failed to refresh stock data', 'rose')
     } finally {
       setIsRefreshingResearch(false)
     }
   }
 
   const refreshWatchlists = () => {
-    queryClient.invalidateQueries({ queryKey: ['research', 'watchlists'] })
+    void queryClient.invalidateQueries({ queryKey: ['research', 'watchlists'] })
   }
 
   const refreshNotes = () => {
-    queryClient.invalidateQueries({ queryKey: ['research', 'notes'] })
+    void queryClient.invalidateQueries({ queryKey: ['research', 'notes'] })
   }
 
   const refreshMarketData = async () => {
@@ -253,20 +256,22 @@ export default function ResearchPage() {
     try {
       const snapshot = await getResearchHomeData(undefined, true)
       queryClient.setQueryData(queryKeys.researchHome, snapshot)
-      // News refresh is best-effort; a failure here shouldn't hide the fresh quotes.
       getMarketNewsFeed(undefined, true)
         .then((feed) => queryClient.setQueryData(queryKeys.researchMarketNews, feed))
         .catch(() => undefined)
+      showNotice('Refreshed benchmark market indices and movers.', 'emerald')
     } catch (error) {
-      alert(error instanceof Error ? error.message : 'Failed to refresh market data')
+      showNotice(error instanceof Error ? error.message : 'Failed to refresh market data', 'rose')
     } finally {
       setIsRefreshingMarketData(false)
     }
   }
 
-  // Handle Add to Watchlist
-  const handleConfirmAddToWatchlist = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const cleanSym = getCleanStockSymbol(overview?.symbol || selectedSymbol || '')
+  const isPositive = (overview?.change || 0) >= 0
+
+  const handleConfirmAddToWatchlist = async (event: FormEvent) => {
+    event.preventDefault()
     if (!overview) return
     const wlId = selectedWatchlistId || (watchlists[0] ? watchlists[0].id : null)
     if (!wlId) return
@@ -283,17 +288,15 @@ export default function ResearchPage() {
       setIsAddToWatchlistOpen(false)
       setTargetPriceInput('')
       setWatchlistNotesInput('')
-      setWatchlistActionFeedback(`Added ${cleanSym} to watchlist`)
-      setTimeout(() => setWatchlistActionFeedback(null), 3500)
+      showNotice(`Added ${cleanSym} to watchlist.`, 'emerald')
       refreshWatchlists()
-    } catch (err: any) {
-      alert(err.message || 'Failed to add item to watchlist')
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Failed to add item to watchlist', 'rose')
     }
   }
 
-  // Handle Create New Watchlist
-  const handleCreateWatchlist = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleCreateWatchlist = async (event: FormEvent) => {
+    event.preventDefault()
     if (!newWatchlistName.trim()) return
 
     try {
@@ -306,34 +309,34 @@ export default function ResearchPage() {
       setNewWatchlistDesc('')
       refreshWatchlists()
       setActiveWatchlistId(created.id)
-    } catch (err: any) {
-      alert(err.message || 'Failed to create watchlist')
+      showNotice(`Created watchlist "${created.name}".`, 'emerald')
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Failed to create watchlist', 'rose')
     }
   }
 
-  // Handle Delete Watchlist
   const handleDeleteWatchlist = async (wlId: number) => {
-    if (!confirm('Are you sure you want to delete this watchlist?')) return
+    if (!window.confirm('Are you sure you want to delete this watchlist?')) return
     try {
       await deleteResearchWatchlist(wlId)
       refreshWatchlists()
       setActiveWatchlistId(null)
-    } catch (err: any) {
-      alert(err.message || 'Failed to delete watchlist')
+      showNotice('Watchlist deleted.', 'amber')
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Failed to delete watchlist', 'rose')
     }
   }
 
-  // Handle Delete Watchlist Item
   const handleDeleteWatchlistItem = async (wlId: number, itemId: number) => {
     try {
       await deleteResearchWatchlistItem(wlId, itemId)
       refreshWatchlists()
-    } catch (err: any) {
-      alert(err.message || 'Failed to remove from watchlist')
+      showNotice('Removed item from watchlist.', 'amber')
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Failed to remove from watchlist', 'rose')
     }
   }
 
-  // Handle Open Create Note
   const handleOpenCreateNote = (sym?: string, name?: string) => {
     const symbolToUse = sym || overview?.symbol || selectedSymbol || 'RELIANCE.NS'
     const nameToUse = name || overview?.name || selectedSymbol || 'Reliance Industries'
@@ -350,7 +353,6 @@ export default function ResearchPage() {
     setIsNoteModalOpen(true)
   }
 
-  // Handle Open Edit Note
   const handleOpenEditNote = (note: SavedResearchNote) => {
     setEditingNote(note)
     setNoteForm({
@@ -365,9 +367,8 @@ export default function ResearchPage() {
     setIsNoteModalOpen(true)
   }
 
-  // Handle Submit Note
-  const handleSubmitNote = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmitNote = async (event: FormEvent) => {
+    event.preventDefault()
     if (!noteForm.title.trim() || !noteForm.thesis.trim()) return
 
     try {
@@ -379,6 +380,7 @@ export default function ResearchPage() {
           target_price: noteForm.target_price ? Number(noteForm.target_price) : null,
           horizon: noteForm.horizon || null,
         })
+        showNotice(`Updated thesis "${noteForm.title.trim()}".`, 'emerald')
       } else {
         await createSavedResearchNote({
           symbol: noteForm.symbol,
@@ -389,40 +391,37 @@ export default function ResearchPage() {
           target_price: noteForm.target_price ? Number(noteForm.target_price) : null,
           horizon: noteForm.horizon || null,
         })
+        showNotice(`Saved research thesis for ${getCleanStockSymbol(noteForm.symbol)}.`, 'emerald')
       }
       setIsNoteModalOpen(false)
       refreshNotes()
-    } catch (err: any) {
-      alert(err.message || 'Failed to save research thesis')
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Failed to save research thesis', 'rose')
     }
   }
 
-  // Handle Delete Note
   const handleDeleteNote = async (id: number) => {
-    if (!confirm('Are you sure you want to delete this research note?')) return
+    if (!window.confirm('Are you sure you want to delete this research note?')) return
     try {
       await deleteSavedResearchNote(id)
       refreshNotes()
-    } catch (err: any) {
-      alert(err.message || 'Failed to delete note')
+      showNotice('Research note deleted.', 'amber')
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Failed to delete note', 'rose')
     }
   }
 
-  const cleanSym = getCleanStockSymbol(overview?.symbol || selectedSymbol || '')
-  const isPositive = (overview?.change || 0) >= 0
-
-  // Filtered saved notes
   const filteredSavedNotes = useMemo(() => {
     if (savedSentimentFilter === 'ALL') return savedNotes
     return savedNotes.filter((n) => n.rating === savedSentimentFilter)
   }, [savedNotes, savedSentimentFilter])
 
-  // Filtered news items
   const filteredNews = useMemo(() => {
     const items = marketNews?.items ?? []
     if (newsFilter === 'ALL') return items
     return items.filter((n) => n.category.toUpperCase() === newsFilter.toUpperCase())
   }, [marketNews?.items, newsFilter])
+
   const newsById = useMemo(
     () => new Map((marketNews?.items ?? []).map((n) => [n.id, n])),
     [marketNews?.items],
@@ -430,101 +429,118 @@ export default function ResearchPage() {
   const marketExplainer = marketNews?.explainer ?? null
 
   return (
-    <div className="space-y-6">
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ── 1. GLOBAL RESEARCH WORKSPACE NAVIGATION BAR ─────────────────── */}
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-500/10 text-teal-600 dark:text-teal-400">
-              <Compass className="h-5 w-5" />
+    <div className="mx-auto min-w-0 w-full max-w-[1600px] space-y-6 lg:space-y-8 pb-12">
+      {/* Toast Alert Banner */}
+      {statusMessage ? (
+        <div
+          className={[
+            'flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm shadow-sm transition-all',
+            bannerTone === 'emerald'
+              ? 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-200'
+              : bannerTone === 'rose'
+                ? 'border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 text-rose-800 dark:text-rose-200'
+                : 'border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 text-amber-800 dark:text-amber-100',
+          ].join(' ')}
+        >
+          <div className="flex items-center gap-2">
+            <Icon
+              name={bannerTone === 'emerald' ? 'paid' : bannerTone === 'rose' ? 'warning' : 'alert'}
+              className="h-4 w-4 shrink-0"
+            />
+            <span className="font-medium">{statusMessage}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setStatusMessage(null)}
+            className="shrink-0 p-1 opacity-70 hover:opacity-100"
+          >
+            <Icon name="close" className="h-4 w-4" />
+          </button>
+        </div>
+      ) : null}
+
+      {/* ── TOP COMMAND & PULSE BAR ── */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/90 lg:flex-row lg:items-center lg:justify-between lg:px-6 lg:py-3.5">
+        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+          <div className="flex items-center gap-2">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-teal-400 opacity-75" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-teal-500" />
+            </span>
+            <span className={LABEL}>Equity & ETF Research</span>
+          </div>
+          <span className="hidden text-slate-300 dark:text-slate-700 sm:inline">|</span>
+          <span className="text-xs text-slate-600 dark:text-slate-300">
+            {homeData?.last_updated ? `Session ${homeData.last_updated}` : 'Indian equities, ETFs & IPOs'}
+          </span>
+          <div className="hidden sm:flex items-center gap-2 text-xs font-medium text-slate-600 dark:text-slate-300">
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 dark:border-slate-800 dark:bg-slate-800/60">
+              <Bookmark className="h-3 w-3 text-amber-500" />
+              <span className="font-semibold text-slate-900 dark:text-white">{totalWatchlistItems}</span>
+              <span className="text-slate-400">Watchlist</span>
             </div>
-            <div>
-              <h1 className="text-xl font-black tracking-tight text-slate-900 dark:text-white">
-                Market Research
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Institutional-grade Indian equity & ETF discovery, live indices, movers & thesis management.
-              </p>
+            <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-100 bg-slate-50 px-2.5 py-1 dark:border-slate-800 dark:bg-slate-800/60">
+              <FileText className="h-3 w-3 text-teal-500" />
+              <span className="font-semibold text-slate-900 dark:text-white">{savedNotes.length}</span>
+              <span className="text-slate-400">Theses</span>
             </div>
           </div>
         </div>
 
-        {/* Global Workspace Level Pills */}
-        <div className="flex items-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900 p-1 shadow-inner self-start sm:self-auto">
-          <button
-            type="button"
-            onClick={() => {
-              setGlobalView('discover')
-            }}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              globalView === 'discover'
-                ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Search className="h-3.5 w-3.5" />
-            <span>Discover</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setGlobalView('watchlist')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              globalView === 'watchlist'
-                ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <Bookmark className="h-3.5 w-3.5 text-amber-500" />
-            <span>Watchlist</span>
-            {totalWatchlistItems > 0 && (
-              <span className="rounded-full bg-slate-200 dark:bg-slate-700 px-1.5 py-0.2 text-[10px] font-bold text-slate-700 dark:text-slate-200">
-                {totalWatchlistItems}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setGlobalView('saved_research')}
-            className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              globalView === 'saved_research'
-                ? 'bg-white dark:bg-slate-800 text-teal-600 dark:text-teal-400 shadow-xs'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-            }`}
-          >
-            <FileText className="h-3.5 w-3.5 text-rose-500" />
-            <span>Saved Research</span>
-            {savedNotes.length > 0 && (
-              <span className="rounded-full bg-slate-200 dark:bg-slate-700 px-1.5 py-0.2 text-[10px] font-bold text-slate-700 dark:text-slate-200">
-                {savedNotes.length}
-              </span>
-            )}
-          </button>
+        {/* Workspace Segmented Navigation */}
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-100 p-1 dark:border-slate-800 dark:bg-slate-800 self-start lg:self-auto">
+          {(
+            [
+              { key: 'discover', label: 'Discover', icon: Search, count: null },
+              { key: 'ipos', label: 'IPOs', icon: Building2, count: null },
+              { key: 'watchlist', label: 'Watchlist', icon: Bookmark, count: totalWatchlistItems },
+              { key: 'saved_research', label: 'Saved Theses', icon: FileText, count: savedNotes.length },
+            ] as const
+          ).map(({ key, label, icon: TabIcon, count }) => {
+            const isActive = globalView === key
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setGlobalView(key)}
+                className={[
+                  'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all',
+                  isActive
+                    ? 'bg-teal-500 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
+                ].join(' ')}
+              >
+                <TabIcon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+                {count !== null && count > 0 ? (
+                  <span
+                    className={[
+                      'rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none',
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+                    ].join(' ')}
+                  >
+                    {count}
+                  </span>
+                ) : null}
+              </button>
+            )
+          })}
         </div>
       </div>
 
-      {/* Watchlist Action Toast */}
-      {watchlistActionFeedback && (
-        <div className="flex items-center gap-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200 dark:border-teal-800/80 px-4 py-2.5 text-xs font-bold text-teal-700 dark:text-teal-300">
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-teal-500" />
-          <span>{watchlistActionFeedback}</span>
-        </div>
-      )}
+      {/* ── VIEW 2: IPO WATCH ── */}
+      {globalView === 'ipos' && <IPOWatch />}
 
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ── VIEW 1: DISCOVER ────────────────────────────────────────────── */}
-      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {/* ── VIEW 1: DISCOVER ── */}
       {globalView === 'discover' && (
-        <div className="space-y-6">
-          {/* Search & Screener Discovery Input */}
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 shadow-xs">
-            <div className="flex flex-col md:flex-row items-stretch md:items-center gap-3">
-              {/* Search Box */}
+        <div className="space-y-6 lg:space-y-8">
+          {/* Search & Quick Screener Card */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/90 sm:p-6">
+            <div className="flex flex-col gap-3 md:flex-row md:items-center">
               <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   placeholder="Search Indian stocks (e.g. Reliance, TCS, HDFC Bank) or ETFs (e.g. NIFTYBEES, GOLDBEES)..."
@@ -534,68 +550,72 @@ export default function ResearchPage() {
                     setIsSearchDropdownOpen(true)
                   }}
                   onFocus={() => setIsSearchDropdownOpen(true)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 py-2.5 pl-10 pr-10 text-xs md:text-sm text-slate-900 dark:text-white placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-teal-500"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 pl-10 pr-10 text-xs text-slate-900 outline-none transition-all placeholder:text-slate-400 focus:border-teal-500 focus:bg-white dark:border-slate-800 dark:bg-slate-800/60 dark:text-white dark:focus:border-teal-400 dark:focus:bg-slate-900 sm:text-sm"
                 />
-                {searchQuery && (
+                {searchQuery ? (
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery('')
                       setIsSearchDropdownOpen(false)
                     }}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                   >
                     <X className="h-4 w-4" />
                   </button>
-                )}
+                ) : null}
 
-                {/* Dropdown Auto-complete */}
-                {isSearchDropdownOpen && searchResults.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-1.5 shadow-xl">
-                    {searchResults.map((item) => (
-                      <button
-                        key={item.symbol}
-                        type="button"
-                        onClick={() => handleSelectSymbol(item.symbol)}
-                        className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800/80 transition"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-500/10 text-teal-600 font-black text-[11px]">
-                            {item.display_symbol.slice(0, 2)}
-                          </div>
-                          <div>
-                            <div className="font-bold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-                              <span>{item.name}</span>
-                              <span className="rounded-sm bg-slate-100 dark:bg-slate-800 px-1 text-[10px] text-slate-500">
-                                {item.exchange}
-                              </span>
+                {isSearchDropdownOpen && (searchResults.length > 0 || isSearchLoading) && searchQuery.trim().length > 0 ? (
+                  <div className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-72 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+                    {isSearchLoading && searchResults.length === 0 ? (
+                      <div className="px-3 py-3 text-xs text-slate-400">Searching assets…</div>
+                    ) : (
+                      searchResults.map((item) => (
+                        <button
+                          key={item.symbol}
+                          type="button"
+                          onClick={() => handleSelectSymbol(item.symbol)}
+                          className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left transition-colors hover:bg-slate-100 dark:hover:bg-slate-800/80"
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-teal-500/10 font-mono text-[11px] font-bold text-teal-600 dark:text-teal-400">
+                              {item.display_symbol.slice(0, 2)}
                             </div>
-                            <div className="text-[11px] text-slate-400 font-mono">
-                              {item.display_symbol} {item.sector ? `• ${item.sector}` : ''}
+                            <div>
+                              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                                <span>{item.name}</span>
+                                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800">
+                                  {item.exchange}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[11px] text-slate-400">
+                                {item.display_symbol} {item.sector ? `· ${item.sector}` : ''}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                        <span className="rounded-full bg-teal-500/10 px-2 py-0.5 text-[10px] font-bold text-teal-600">
-                          {item.asset_type}
-                        </span>
-                      </button>
-                    ))}
+                          <span className="rounded-full bg-teal-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-teal-600 dark:text-teal-400">
+                            {item.asset_type}
+                          </span>
+                        </button>
+                      ))
+                    )}
                   </div>
-                )}
+                ) : null}
               </div>
 
               {/* Asset Type Filter */}
-              <div className="flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-1 text-xs">
+              <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs dark:border-slate-800 dark:bg-slate-800">
                 {(['ALL', 'STOCK', 'ETF'] as const).map((type) => (
                   <button
                     key={type}
                     type="button"
                     onClick={() => setAssetTypeFilter(type)}
-                    className={`rounded-lg px-3 py-1 font-semibold transition ${
+                    className={[
+                      'rounded-lg px-3 py-1.5 font-semibold transition-all',
                       assetTypeFilter === type
-                        ? 'bg-teal-500 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
+                        ? 'bg-teal-500 text-white shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
+                    ].join(' ')}
                   >
                     {type === 'ALL' ? 'All Assets' : type === 'STOCK' ? 'Stocks' : 'ETFs'}
                   </button>
@@ -604,9 +624,9 @@ export default function ResearchPage() {
             </div>
 
             {/* Popular Quick Selector Pills */}
-            <div className="mt-3 flex flex-wrap items-center gap-1.5 text-xs pt-3 border-t border-slate-100 dark:border-slate-800/60">
-              <span className="text-[11px] font-semibold text-slate-400 mr-1 flex items-center gap-1">
-                <TrendingUp className="h-3 w-3 text-teal-500" />
+            <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-3.5 text-xs dark:border-slate-800">
+              <span className="mr-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-400">
+                <TrendingUp className="h-3.5 w-3.5 text-teal-500" />
                 Quick Analysis:
               </span>
               {POPULAR_TICKERS.map((p) => (
@@ -614,11 +634,12 @@ export default function ResearchPage() {
                   key={p.symbol}
                   type="button"
                   onClick={() => handleSelectSymbol(p.symbol)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  className={[
+                    'rounded-xl px-2.5 py-1 text-xs font-semibold transition-all',
                     selectedSymbol === p.symbol
-                      ? 'bg-teal-500/20 text-teal-600 dark:text-teal-400 border border-teal-500/40'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                  }`}
+                      ? 'bg-teal-500 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
+                  ].join(' ')}
                 >
                   {p.display}
                 </button>
@@ -626,164 +647,204 @@ export default function ResearchPage() {
             </div>
           </div>
 
-          {/* ─────────────────────────────────────────────────────────────────── */}
-          {/* ── A: MARKET DISCOVERY HOME VIEW (WHEN NO ASSET IS SELECTED) ───── */}
-          {/* ─────────────────────────────────────────────────────────────────── */}
+          {/* ── A: MARKET DISCOVERY HOME VIEW ── */}
           {selectedSymbol === null ? (
-            <div className="space-y-6">
-              {homeError && (
-                <p role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300">
-                  Could not refresh market data. {homeData ? `Showing the last available session (${homeData.last_updated}).` : 'No market snapshot is available yet.'}
-                </p>
-              )}
-              {/* 1. Major Benchmark Indices Grid */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Globe className="h-4 w-4 text-teal-500" />
-                    <span>Benchmark Market Indices</span>
-                  </h3>
-                  <div className="flex items-center gap-3">
-                    <span className="text-[11px] text-slate-400 font-mono">
-                      Market data date: {homeData?.last_updated || 'Unavailable'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void refreshMarketData()}
-                      disabled={isRefreshingMarketData}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-slate-800 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 disabled:opacity-60"
-                    >
-                      <RefreshCw className={`h-3 w-3 ${isRefreshingMarketData ? 'animate-spin' : ''}`} />
-                      {isRefreshingMarketData ? 'Refreshing' : 'Refresh data'}
-                    </button>
-                  </div>
+            <div className="space-y-6 lg:space-y-8">
+              {homeError ? (
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300"
+                >
+                  Could not refresh market data.{' '}
+                  {homeData
+                    ? `Showing the last available session (${homeData.last_updated}).`
+                    : 'No market snapshot is available yet.'}
                 </div>
-                <p className="mb-2 text-[10px] text-slate-400">
-                  Yahoo Finance quotes may be delayed. Movers are ranked from the stocks tracked in this app, not the full NSE market.
-                </p>
+              ) : null}
 
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
-                  {homeData?.indices.map((idx) => {
-                    const isIdxPos = (idx.change ?? 0) >= 0
-                    return (
-                      <div
-                        key={idx.name}
-                        onClick={() => {
-                          if (idx.matching_etf) {
-                            handleSelectSymbol(idx.matching_etf)
-                          }
-                        }}
-                        className={`rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 shadow-xs transition hover:border-teal-500/50 ${
-                          idx.matching_etf ? 'cursor-pointer group' : ''
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-bold text-slate-600 dark:text-slate-300">{idx.name}</span>
-                          <span className="text-[9px] font-semibold text-slate-400 uppercase tracking-wider">
-                            {idx.status}
-                          </span>
-                        </div>
-                        <div className="mt-2 text-base font-black font-mono text-slate-900 dark:text-white">
-                          {idx.price !== null ? formatNativeMoney(idx.price, idx.currency) : '—'}
-                        </div>
-                        {idx.change !== null && idx.change_pct !== null ? (
-                          <div
-                            className={`mt-1 flex items-center gap-1 text-[11px] font-bold ${
-                              isIdxPos ? 'text-emerald-500' : 'text-rose-500'
-                            }`}
-                          >
-                            {isIdxPos ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
-                            <span>
-                              {idx.change >= 0 ? '+' : ''}{idx.change.toFixed(2)} ({formatSignedPct(idx.change_pct)})
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="mt-1 text-[11px] text-slate-400">Change unavailable</div>
-                        )}
-                        {idx.matching_etf && (
-                          <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[10px] text-teal-600 dark:text-teal-400 font-semibold group-hover:underline flex items-center justify-between">
-                            <span>Analyze ETF</span>
-                            <span className="font-mono">{idx.matching_etf.replace('.NS', '')} →</span>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
+              {/* 1. Benchmark Market Indices */}
+              <div className={CARD_CONTAINER}>
+                <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-10 w-10 place-items-center rounded-2xl bg-teal-500/15 text-teal-600 dark:text-teal-400">
+                      <Globe className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
+                        Benchmark Market Indices
+                      </h2>
+                      <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                        Yahoo Finance quotes may be delayed · Market date: {homeData?.last_updated || 'Unavailable'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void refreshMarketData()}
+                    disabled={isRefreshingMarketData}
+                    className={[
+                      'inline-flex items-center gap-1.5 self-start rounded-xl px-3 py-1.5 text-xs font-semibold shadow-sm transition-all sm:self-auto',
+                      secondaryButtonClass,
+                    ].join(' ')}
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingMarketData ? 'animate-spin' : ''}`} />
+                    <span>{isRefreshingMarketData ? 'Refreshing...' : 'Refresh Data'}</span>
+                  </button>
                 </div>
+
+                {isHomeLoading && !homeData ? (
+                  <div className="py-12 text-center">
+                    <Icon name="refresh" className="mx-auto h-6 w-6 animate-spin text-teal-500" />
+                    <div className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">
+                      Loading market snapshot…
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-5 grid grid-cols-2 gap-3.5 md:grid-cols-3 lg:grid-cols-6">
+                    {homeData?.indices.map((idx) => {
+                      const isIdxPos = (idx.change ?? 0) >= 0
+                      return (
+                        <div
+                          key={idx.name}
+                          onClick={() => {
+                            if (idx.matching_etf) handleSelectSymbol(idx.matching_etf)
+                          }}
+                          className={[
+                            INNER_TILE,
+                            idx.matching_etf
+                              ? 'group cursor-pointer hover:border-teal-500/40 hover:shadow-sm'
+                              : '',
+                          ].join(' ')}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+                              {idx.name}
+                            </span>
+                            <span className={LABEL}>{idx.status}</span>
+                          </div>
+                          <div className="mt-2 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white sm:text-lg">
+                            {idx.price !== null ? formatNativeMoney(idx.price, idx.currency) : '—'}
+                          </div>
+                          {idx.change !== null && idx.change_pct !== null ? (
+                            <div
+                              className={[
+                                'mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums',
+                                isIdxPos
+                                  ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400'
+                                  : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400',
+                              ].join(' ')}
+                            >
+                              {isIdxPos ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
+                              <span>{formatSignedPct(idx.change_pct)}</span>
+                            </div>
+                          ) : (
+                            <div className="mt-1.5 text-[11px] text-slate-400">Change unavailable</div>
+                          )}
+                          {idx.matching_etf ? (
+                            <div className="mt-3 flex items-center justify-between border-t border-slate-200/70 pt-2 text-[11px] font-semibold text-teal-600 group-hover:underline dark:border-slate-700/60 dark:text-teal-400">
+                              <span>Analyze ETF</span>
+                              <span className="font-mono">{idx.matching_etf.replace('.NS', '')} →</span>
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
 
-              {/* 2. AI Market Pulse & Newsfeed Container */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* AI Daily Market Pulse Card (Left Column) */}
-                <div className="rounded-2xl border border-purple-500/30 bg-gradient-to-b from-purple-500/5 via-transparent to-transparent dark:bg-slate-900/90 p-5 shadow-xs flex flex-col justify-between">
+              {/* 2. Market Pulse & Latest Financial News */}
+              <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)]">
+                {/* Left: Market Pulse */}
+                <div className={`${CARD_CONTAINER} flex flex-col justify-between`}>
                   <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="flex items-center gap-2">
-                        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400">
-                          <Sparkles className="h-4 w-4" />
-                        </div>
-                        <span className="text-xs font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
-                          Market Pulse (Rule-based)
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-4 dark:border-slate-800">
+                      <div className="flex items-center gap-3">
+                        <span className="grid h-10 w-10 place-items-center rounded-2xl bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                          <Sparkles className="h-5 w-5" />
                         </span>
+                        <div>
+                          <h2 className="text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
+                            Market Pulse
+                          </h2>
+                          <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                            Rule-based session summary
+                          </p>
+                        </div>
                       </div>
-                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black ${
-                        homeData?.ai_pulse.sentiment === 'BULLISH'
-                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                          : homeData?.ai_pulse.sentiment === 'BEARISH'
-                            ? 'bg-rose-500/15 border-rose-500/30 text-rose-600 dark:text-rose-400'
-                            : 'bg-slate-500/15 border-slate-500/30 text-slate-600 dark:text-slate-400'
-                      }`}>
+                      <span
+                        className={[
+                          'rounded-full border px-2.5 py-0.5 text-[10px] font-bold',
+                          homeData?.ai_pulse.sentiment === 'BULLISH'
+                            ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                            : homeData?.ai_pulse.sentiment === 'BEARISH'
+                              ? 'border-rose-500/30 bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                              : 'border-slate-500/30 bg-slate-500/10 text-slate-600 dark:text-slate-400',
+                        ].join(' ')}
+                      >
                         {homeData?.ai_pulse.sentiment || 'UNAVAILABLE'}
                       </span>
                     </div>
 
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                    <h3 className="mt-5 text-sm font-semibold leading-snug text-slate-900 dark:text-white">
                       {homeData?.ai_pulse.headline}
-                    </h4>
-                    <p className="mt-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    </h3>
+                    <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                       {homeData?.ai_pulse.summary}
                     </p>
 
-                    <div className="mt-4 pt-3 border-t border-slate-200/60 dark:border-slate-800/80">
-                      <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-                        Index Moves
-                      </div>
-                      <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300">
+                    <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+                      <div className={`${LABEL} mb-2.5`}>Index Moves</div>
+                      <ul className="space-y-2 text-xs text-slate-700 dark:text-slate-300">
                         {homeData?.ai_pulse.key_drivers.map((driver, idx) => (
                           <li key={idx} className="flex items-start gap-2">
-                            <span className="h-1.5 w-1.5 rounded-full bg-purple-500 mt-1.5 shrink-0" />
-                            <span className="text-[11px] leading-relaxed">{driver}</span>
+                            <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" />
+                            <span className="leading-relaxed">{driver}</span>
                           </li>
                         ))}
                       </ul>
                     </div>
                   </div>
 
-                  <div className="mt-5 rounded-xl border border-purple-500/20 bg-purple-500/5 p-2.5 text-[10px] text-purple-700 dark:text-purple-300 flex items-center gap-2">
-                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                    <span>Summary is based on the latest available index quotes; market data may be delayed.</span>
+                  <div className="mt-6 rounded-2xl border border-teal-100 bg-teal-50/70 p-4 dark:border-teal-500/20 dark:bg-teal-500/10">
+                    <div className="flex items-start gap-2.5 text-xs">
+                      <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
+                      <span className="text-teal-800/90 dark:text-teal-200/90">
+                        Based on the latest available index quotes; market data may be delayed.
+                      </span>
+                    </div>
                   </div>
                 </div>
 
-                {/* Latest Market News & Sentiment (Right 2 Columns) */}
-                <div className="lg:col-span-2 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Newspaper className="h-4 w-4 text-cyan-500" />
-                      <span>Latest Financial News</span>
-                    </h3>
+                {/* Right: Latest Financial News */}
+                <div className={CARD_CONTAINER}>
+                  <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-2xl bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                        <Newspaper className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <h2 className="text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
+                          Latest Financial News
+                        </h2>
+                        <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                          Market headlines and sector catalysts
+                        </p>
+                      </div>
+                    </div>
 
-                    <div className="flex items-center gap-1 text-xs">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
                       {['ALL', 'MARKETS', 'EARNINGS', 'BANKING', 'AUTO', 'COMMODITIES'].map((cat) => (
                         <button
                           key={cat}
                           type="button"
                           onClick={() => setNewsFilter(cat)}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                          className={[
+                            'rounded-xl px-2.5 py-1 text-[11px] font-semibold transition-all',
                             newsFilter === cat
-                              ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                              : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                          }`}
+                              ? 'bg-teal-500 text-white shadow-sm'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
+                          ].join(' ')}
                         >
                           {cat}
                         </button>
@@ -791,19 +852,19 @@ export default function ResearchPage() {
                     </div>
                   </div>
 
-                  {/* Why the market rose / fell today */}
-                  {marketExplainer && (
+                  {marketExplainer ? (
                     <div
-                      className={`mb-4 rounded-xl border p-4 ${
+                      className={[
+                        'mt-5 rounded-2xl border p-4',
                         marketExplainer.direction === 'UP'
-                          ? 'border-emerald-500/30 bg-emerald-500/5'
+                          ? 'border-emerald-500/25 bg-emerald-500/5'
                           : marketExplainer.direction === 'DOWN'
-                            ? 'border-rose-500/30 bg-rose-500/5'
-                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40'
-                      }`}
+                            ? 'border-rose-500/25 bg-rose-500/5'
+                            : 'border-slate-200 bg-slate-50/80 dark:border-slate-800 dark:bg-slate-800/40',
+                      ].join(' ')}
                     >
                       <div className="flex items-start justify-between gap-3">
-                        <h4 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
                           {marketExplainer.direction === 'UP' ? (
                             <TrendingUp className="h-4 w-4 text-emerald-500" />
                           ) : marketExplainer.direction === 'DOWN' ? (
@@ -812,160 +873,171 @@ export default function ResearchPage() {
                             <Activity className="h-4 w-4 text-slate-400" />
                           )}
                           <span>{marketExplainer.headline}</span>
-                        </h4>
-                        <span className="shrink-0 rounded-full bg-white/70 dark:bg-slate-900/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-500">
-                          {marketExplainer.generated_by === 'AI' ? 'AI summary of headlines' : 'From headlines'}
+                        </h3>
+                        <span className="shrink-0 rounded-full bg-white/80 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:bg-slate-900/70">
+                          {marketExplainer.generated_by === 'AI' ? 'AI summary' : 'From headlines'}
                         </span>
                       </div>
 
-                      {marketExplainer.index_moves.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
+                      {marketExplainer.index_moves.length > 0 ? (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
                           {marketExplainer.index_moves.map((move) => (
                             <span
                               key={move}
-                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                              className={[
+                                'rounded-md px-2 py-0.5 font-mono text-[11px] font-semibold',
                                 move.includes('-')
                                   ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                                  : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                              }`}
+                                  : 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
+                              ].join(' ')}
                             >
                               {move}
                             </span>
                           ))}
                         </div>
-                      )}
+                      ) : null}
 
-                      <p className="mt-2 text-xs text-slate-700 dark:text-slate-200 leading-relaxed">
+                      <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
                         {marketExplainer.summary}
                       </p>
 
-                      {marketExplainer.reasons.length > 0 && (
-                        <ul className="mt-2 space-y-1.5">
+                      {marketExplainer.reasons.length > 0 ? (
+                        <ul className="mt-2.5 space-y-1.5">
                           {marketExplainer.reasons.map((reason, idx) => {
                             const source = newsById.get(reason.source_ids[0])
                             return (
-                              <li key={idx} className="flex items-start gap-2 text-[11px] text-slate-700 dark:text-slate-300 leading-relaxed">
+                              <li key={idx} className="flex items-start gap-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
                                 <span
-                                  className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
-                                    marketExplainer.direction === 'DOWN' ? 'bg-rose-500' : 'bg-emerald-500'
-                                  }`}
+                                  className={[
+                                    'mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full',
+                                    marketExplainer.direction === 'DOWN' ? 'bg-rose-500' : 'bg-emerald-500',
+                                  ].join(' ')}
                                 />
                                 <span>
                                   {reason.text}
-                                  {source && (
+                                  {source ? (
                                     <a
                                       href={source.url ?? undefined}
                                       target="_blank"
                                       rel="noreferrer"
-                                      className="ml-1.5 text-[10px] font-semibold text-slate-400 hover:text-teal-600 hover:underline"
+                                      className="ml-1.5 text-[11px] font-semibold text-teal-600 hover:underline dark:text-teal-400"
                                     >
                                       {source.source} ↗
                                     </a>
-                                  )}
+                                  ) : null}
                                 </span>
                               </li>
                             )
                           })}
                         </ul>
-                      )}
-
-                      <p className="mt-3 text-[10px] text-slate-400">
-                        Based on public news headlines and index quotes, which may be delayed. Not investment advice.
-                      </p>
+                      ) : null}
                     </div>
-                  )}
+                  ) : null}
 
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <div className="mt-5 divide-y divide-slate-100 dark:divide-slate-800/60">
                     {isMarketNewsLoading ? (
-                      <p className="py-8 text-center text-xs text-slate-500">Loading today's market news…</p>
+                      <div className="py-10 text-center text-xs text-slate-400">Loading today&apos;s market news…</div>
                     ) : filteredNews.length === 0 ? (
-                      <p className="py-8 text-center text-xs text-slate-500">
+                      <div className="py-10 text-center text-xs text-slate-400">
                         {newsFilter === 'ALL'
                           ? 'No market headlines could be loaded right now. Try refreshing in a few minutes.'
                           : `No ${newsFilter.toLowerCase()} headlines today.`}
-                      </p>
-                    ) : filteredNews.map((news) => (
-                      <div key={news.id} className="py-3 first:pt-0 last:pb-0">
-                        <div className="flex items-start justify-between gap-3">
-                          <h5 className="font-bold text-xs text-slate-900 dark:text-white leading-snug">
-                            {news.url ? (
-                              <a href={news.url} target="_blank" rel="noreferrer" className="hover:text-teal-600 hover:underline">
-                                {news.title}
-                              </a>
-                            ) : (
-                              news.title
-                            )}
-                          </h5>
-                          <span
-                            className={`rounded-full px-2 py-0.2 text-[9px] font-bold shrink-0 ${
-                              news.sentiment === 'BULLISH'
-                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                : news.sentiment === 'BEARISH'
-                                ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                            }`}
-                          >
-                            {news.sentiment}
-                          </span>
-                        </div>
-
-                        {news.summary && (
-                          <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
-                            {news.summary}
-                          </p>
-                        )}
-
-                        <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-slate-400">
-                          <span className="font-semibold text-slate-500">{news.source}</span>
-                          <span>• {news.published_at}</span>
-                          <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 text-slate-500">
-                            {news.category}
-                          </span>
-
-                          {news.related_symbols && news.related_symbols.length > 0 && (
-                            <div className="ml-auto flex items-center gap-1.5">
-                              <span className="text-slate-400">Stocks:</span>
-                              {news.related_symbols.map((sym) => (
-                                <button
-                                  key={sym}
-                                  type="button"
-                                  onClick={() => handleSelectSymbol(sym)}
-                                  className="font-mono font-bold text-teal-600 dark:text-teal-400 hover:underline"
-                                >
-                                  {sym.replace('.NS', '')}
-                                </button>
-                              ))}
-                            </div>
-                          )}
-                        </div>
                       </div>
-                    ))}
+                    ) : (
+                      filteredNews.map((news) => (
+                        <div key={news.id} className="py-3.5 first:pt-0 last:pb-0">
+                          <div className="flex items-start justify-between gap-3">
+                            <h4 className="text-xs font-semibold leading-snug text-slate-900 dark:text-white sm:text-sm">
+                              {news.url ? (
+                                <a
+                                  href={news.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="transition-colors hover:text-teal-600 dark:hover:text-teal-400"
+                                >
+                                  {news.title}
+                                </a>
+                              ) : (
+                                news.title
+                              )}
+                            </h4>
+                            <span
+                              className={[
+                                'shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                news.sentiment === 'BULLISH'
+                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                  : news.sentiment === 'BEARISH'
+                                    ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                    : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+                              ].join(' ')}
+                            >
+                              {news.sentiment}
+                            </span>
+                          </div>
+
+                          {news.summary ? (
+                            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                              {news.summary}
+                            </p>
+                          ) : null}
+
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                            <span className="font-semibold text-slate-500 dark:text-slate-300">{news.source}</span>
+                            <span>· {news.published_at}</span>
+                            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                              {news.category}
+                            </span>
+
+                            {news.related_symbols && news.related_symbols.length > 0 ? (
+                              <div className="ml-auto flex items-center gap-1.5">
+                                <span className="text-slate-400">Assets:</span>
+                                {news.related_symbols.map((sym) => (
+                                  <button
+                                    key={sym}
+                                    type="button"
+                                    onClick={() => handleSelectSymbol(sym)}
+                                    className="rounded-md bg-teal-500/10 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-teal-600 hover:bg-teal-500/20 dark:text-teal-400"
+                                  >
+                                    {sym.replace('.NS', '')}
+                                  </button>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* 3. Market Movers (Top Gainers, Top Losers, Most Active) */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Flame className="h-4 w-4 text-amber-500" />
-                      <span>Market Movers</span>
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Top gainers, losers and volume leaders in the tracked-stock universe.
-                    </p>
+              {/* 3. Market Movers */}
+              <div className={CARD_CONTAINER}>
+                <div className="flex flex-col gap-4 border-b border-slate-100 pb-5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-10 w-10 place-items-center rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                      <Flame className="h-5 w-5" />
+                    </span>
+                    <div>
+                      <h2 className="text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
+                        Market Movers
+                      </h2>
+                      <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                        Top gainers, losers, and volume leaders in the tracked universe
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-1 text-xs">
+                  <div className="flex items-center gap-1.5">
                     <button
                       type="button"
                       onClick={() => setMarketMoversTab('gainers')}
-                      className={`rounded-lg px-3 py-1 font-bold transition flex items-center gap-1.5 ${
+                      className={[
+                        'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all',
                         marketMoversTab === 'gainers'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
+                      ].join(' ')}
                     >
                       <TrendingUp className="h-3.5 w-3.5" />
                       <span>Top Gainers</span>
@@ -973,11 +1045,12 @@ export default function ResearchPage() {
                     <button
                       type="button"
                       onClick={() => setMarketMoversTab('losers')}
-                      className={`rounded-lg px-3 py-1 font-bold transition flex items-center gap-1.5 ${
+                      className={[
+                        'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all',
                         marketMoversTab === 'losers'
-                          ? 'bg-rose-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
+                          ? 'bg-rose-600 text-white shadow-sm'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
+                      ].join(' ')}
                     >
                       <TrendingDown className="h-3.5 w-3.5" />
                       <span>Top Losers</span>
@@ -985,11 +1058,12 @@ export default function ResearchPage() {
                     <button
                       type="button"
                       onClick={() => setMarketMoversTab('active')}
-                      className={`rounded-lg px-3 py-1 font-bold transition flex items-center gap-1.5 ${
+                      className={[
+                        'inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-all',
                         marketMoversTab === 'active'
-                          ? 'bg-teal-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
+                          ? 'bg-teal-500 text-white shadow-sm'
+                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
+                      ].join(' ')}
                     >
                       <Activity className="h-3.5 w-3.5" />
                       <span>Most Active</span>
@@ -997,26 +1071,25 @@ export default function ResearchPage() {
                   </div>
                 </div>
 
-                {/* Movers Table */}
                 {(() => {
                   const movers =
                     marketMoversTab === 'gainers'
                       ? homeData?.top_gainers
                       : marketMoversTab === 'losers'
-                      ? homeData?.top_losers
-                      : homeData?.most_active
+                        ? homeData?.top_losers
+                        : homeData?.most_active
 
                   return (
-                    <div className="overflow-x-auto">
+                    <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
                       <table className="w-full text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400">
-                            <th className="py-2.5 pr-4 font-semibold">Stock / Asset</th>
-                            <th className="py-2.5 px-3 font-semibold">Sector</th>
-                            <th className="py-2.5 px-3 font-semibold text-right">Price (₹)</th>
-                            <th className="py-2.5 px-3 font-semibold text-right">Day Change</th>
-                            <th className="py-2.5 px-3 font-semibold text-right">Volume</th>
-                            <th className="py-2.5 pl-3 font-semibold text-right">Action</th>
+                        <thead className="border-b border-slate-200 bg-slate-50 font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                          <tr>
+                            <th className="px-4 py-3.5">Stock / Asset</th>
+                            <th className="px-4 py-3.5">Sector</th>
+                            <th className="px-4 py-3.5 text-right font-mono">Price (₹)</th>
+                            <th className="px-4 py-3.5 text-right font-mono">Day Change</th>
+                            <th className="px-4 py-3.5 text-right font-mono">Volume</th>
+                            <th className="px-4 py-3.5 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -1026,36 +1099,37 @@ export default function ResearchPage() {
                               <tr
                                 key={item.symbol}
                                 onClick={() => handleSelectSymbol(item.symbol)}
-                                className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition cursor-pointer group"
+                                className="cursor-pointer transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                               >
-                                <td className="py-2.5 pr-4">
-                                  <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                                    <span>{item.name}</span>
-                                    <span className="rounded-sm bg-teal-500/10 px-1 text-[10px] font-mono font-bold text-teal-600 dark:text-teal-400">
+                                <td className="px-4 py-3.5">
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-semibold text-slate-900 dark:text-white">{item.name}</span>
+                                    <span className="rounded-md bg-teal-500/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-teal-600 dark:text-teal-400">
                                       {item.display_symbol}
                                     </span>
                                   </div>
                                 </td>
-                                <td className="py-2.5 px-3 text-slate-500">{item.sector || '—'}</td>
-                                <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">
+                                <td className="px-4 py-3.5 text-slate-500 dark:text-slate-400">{item.sector || '—'}</td>
+                                <td className="px-4 py-3.5 text-right font-mono font-bold text-slate-900 dark:text-white">
                                   {item.price ? formatINR(item.price) : '—'}
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-bold">
-                                  <span className={isMoverPos ? 'text-emerald-500' : 'text-rose-500'}>
-                                    {isMoverPos ? '+' : ''}{item.change ? item.change.toFixed(2) : ''} ({formatSignedPct(item.change_pct || 0)})
+                                <td className="px-4 py-3.5 text-right font-mono font-semibold">
+                                  <span className={isMoverPos ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
+                                    {isMoverPos ? '+' : ''}
+                                    {item.change ? item.change.toFixed(2) : ''} ({formatSignedPct(item.change_pct || 0)})
                                   </span>
                                 </td>
-                                <td className="py-2.5 px-3 text-right font-mono text-slate-500">
+                                <td className="px-4 py-3.5 text-right font-mono text-slate-500">
                                   {item.volume_display || '—'}
                                 </td>
-                                <td className="py-2.5 pl-3 text-right">
+                                <td className="px-4 py-3.5 text-right">
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation()
                                       handleSelectSymbol(item.symbol)
                                     }}
-                                    className="rounded-lg bg-teal-500/10 hover:bg-teal-500/20 px-2.5 py-1 text-[11px] font-bold text-teal-600 dark:text-teal-400 transition"
+                                    className="rounded-xl bg-teal-500/10 px-3 py-1.5 text-[11px] font-semibold text-teal-700 transition-colors hover:bg-teal-500/20 dark:text-teal-300"
                                   >
                                     Analyze →
                                   </button>
@@ -1070,24 +1144,33 @@ export default function ResearchPage() {
                 })()}
               </div>
 
-              {/* 4. "From Your Watchlist" Highlights Widget */}
-              {activeWatchlist && activeWatchlist.items && activeWatchlist.items.length > 0 && (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                  <div className="flex items-center justify-between mb-3">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                      <Bookmark className="h-4 w-4 text-amber-500" />
-                      <span>From Your Research Watchlist ({activeWatchlist.name})</span>
-                    </h3>
+              {/* 4. From Your Watchlist */}
+              {activeWatchlist && activeWatchlist.items && activeWatchlist.items.length > 0 ? (
+                <div className={CARD_CONTAINER}>
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-800">
+                    <div className="flex items-center gap-3">
+                      <span className="grid h-10 w-10 place-items-center rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                        <Bookmark className="h-5 w-5" />
+                      </span>
+                      <div>
+                        <h2 className="text-sm font-semibold tracking-[-0.01em] text-slate-900 dark:text-white">
+                          From Your Watchlist ({activeWatchlist.name})
+                        </h2>
+                        <p className="text-xs font-medium text-slate-400 dark:text-slate-500">
+                          Quick jump to tracked equities and target prices
+                        </p>
+                      </div>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setGlobalView('watchlist')}
-                      className="text-xs font-bold text-teal-600 dark:text-teal-400 hover:underline"
+                      className={['rounded-xl px-3 py-1.5 text-xs', secondaryButtonClass].join(' ')}
                     >
                       Manage Watchlists →
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+                  <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-4">
                     {activeWatchlist.items.slice(0, 8).map((it) => {
                       const itClean = getCleanStockSymbol(it.symbol)
                       const itPos = (it.change || 0) >= 0
@@ -1095,1175 +1178,1120 @@ export default function ResearchPage() {
                         <div
                           key={it.id}
                           onClick={() => handleSelectSymbol(it.symbol)}
-                          className="rounded-xl border border-slate-200 dark:border-slate-800 p-3.5 hover:border-teal-500/50 cursor-pointer transition bg-slate-50/50 dark:bg-slate-950/40"
+                          className={`${INNER_TILE} cursor-pointer hover:border-teal-500/40 hover:shadow-sm`}
                         >
                           <div className="flex items-center justify-between">
-                            <span className="font-bold text-xs text-slate-900 dark:text-white">{itClean}</span>
-                            <span className="rounded-sm bg-indigo-500/10 px-1 text-[9px] font-bold text-indigo-500">
+                            <span className="font-mono text-xs font-bold text-slate-900 dark:text-white">{itClean}</span>
+                            <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
                               {it.asset_type}
                             </span>
                           </div>
-                          <div className="mt-1 text-[11px] text-slate-500 truncate">{it.name}</div>
-                          <div className="mt-2 flex items-center justify-between font-mono">
-                            <span className="text-sm font-black text-slate-900 dark:text-white">
+                          <div className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{it.name}</div>
+                          <div className="mt-3 flex items-center justify-between font-mono">
+                            <span className="text-base font-bold text-slate-900 dark:text-white">
                               {it.current_price ? formatINR(it.current_price) : '—'}
                             </span>
-                            {it.change_percent !== null && it.change_percent !== undefined && (
-                              <span className={`text-xs font-bold ${itPos ? 'text-emerald-500' : 'text-rose-500'}`}>
-                                {itPos ? '+' : ''}{formatSignedPct(it.change_percent)}
+                            {it.change_percent !== null && it.change_percent !== undefined ? (
+                              <span
+                                className={[
+                                  'rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                                  itPos
+                                    ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400'
+                                    : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400',
+                                ].join(' ')}
+                              >
+                                {formatSignedPct(it.change_percent)}
                               </span>
-                            )}
+                            ) : null}
                           </div>
-                          {it.target_price && (
-                            <div className="mt-1.5 pt-1.5 border-t border-slate-200 dark:border-slate-800 text-[10px] text-slate-400 flex justify-between">
-                              <span>Target:</span>
-                              <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
+                          {it.target_price ? (
+                            <div className="mt-3 flex justify-between border-t border-slate-200/70 pt-2 text-[11px] text-slate-400 dark:border-slate-700/60">
+                              <span>Target</span>
+                              <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
                                 {formatINR(Number(it.target_price))}
                               </span>
                             </div>
-                          )}
+                          ) : null}
                         </div>
                       )
                     })}
                   </div>
                 </div>
-              )}
+              ) : null}
             </div>
           ) : (
-            /* ─────────────────────────────────────────────────────────────────── */
-            /* ── B: INDIVIDUAL ASSET ANALYSIS (WHEN ASSET IS SELECTED) ────────── */
-            /* ─────────────────────────────────────────────────────────────────── */
+            /* ── B: INDIVIDUAL ASSET ANALYSIS ── */
             <div className="space-y-6">
-              {/* Back to Home Button */}
-              <div className="flex items-center justify-between">
+              {/* Top Asset Action Bar */}
+              <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/90 sm:flex-row sm:items-center sm:justify-between lg:px-6 lg:py-3.5">
                 <button
                   type="button"
                   onClick={() => setSelectedSymbol(null)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-teal-600 dark:hover:text-teal-400 transition"
+                  className={['inline-flex items-center gap-1.5 self-start rounded-xl px-3 py-1.5 text-xs', secondaryButtonClass].join(' ')}
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Back to Market Discovery Home</span>
+                  <span>Back to Discovery</span>
                 </button>
-              </div>
 
-              {/* ACTIVE ASSET HEADER */}
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  {/* Left: Ticker & Metadata */}
-                  <div className="flex items-start gap-3.5">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-teal-600 to-indigo-600 text-base font-black text-white shadow-sm">
-                      {cleanSym.slice(0, 2)}
-                    </div>
-                    <div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h2 className="text-xl font-black text-slate-900 dark:text-white leading-tight">
-                          {overview?.name || cleanSym}
-                        </h2>
-                        <span className="rounded-md bg-teal-500/10 px-2 py-0.5 text-xs font-bold text-teal-600 dark:text-teal-400">
-                          {cleanSym}
-                        </span>
-                        <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
-                          {overview?.exchange || 'NSE'}
-                        </span>
-                        <span className="rounded-md bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
-                          {overview?.asset_type || 'STOCK'}
-                        </span>
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        {overview?.sector && <span>{overview.sector}</span>}
-                        {overview?.industry && <span>• {overview.industry}</span>}
-                        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                          <Clock className="h-3 w-3 text-teal-500" />
-                          Yahoo Finance quote (may be delayed) • Updated {overview?.last_updated || 'Waiting for quote'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Right: Live Price & Quick Actions */}
-                  <div className="flex flex-wrap items-center gap-4 lg:self-center">
-                    <div className="text-right">
-                      <div className="text-2xl font-black font-mono text-slate-900 dark:text-white">
-                        {overview?.current_price ? formatINR(overview.current_price) : '—'}
-                      </div>
-                      {overview?.change !== null && overview?.change !== undefined && (
-                        <div
-                          className={`flex items-center justify-end gap-1 text-xs font-bold ${
-                            isPositive ? 'text-emerald-500' : 'text-rose-500'
-                          }`}
-                        >
-                          {isPositive ? <ArrowUpRight className="h-3.5 w-3.5" /> : <ArrowDownRight className="h-3.5 w-3.5" />}
-                          <span>{isPositive ? '+' : ''}{overview.change} ({formatSignedPct(overview.change_percent || 0)})</span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void refreshResearchQuote()}
-                        disabled={isRefreshingResearch}
-                        title="Fetch the latest available quote"
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:cursor-wait disabled:opacity-60 px-3 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
-                      >
-                        <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingResearch ? 'animate-spin' : ''}`} />
-                        <span>{isRefreshingResearch ? 'Refreshing' : 'Refresh quote'}</span>
-                      </button>
-                      {isAlreadyInActiveWatchlist ? (
-                        <button
-                          type="button"
-                          disabled
-                          title="This asset is already in your research watchlist"
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 px-3.5 py-2 text-xs font-bold text-teal-600 dark:text-teal-400 cursor-default"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          <span>In Watchlist</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setIsAddToWatchlistOpen(true)}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 px-3.5 py-2 text-xs font-bold text-white shadow-xs transition active:scale-95"
-                        >
-                          <Bookmark className="h-3.5 w-3.5" />
-                          <span>Add to Watchlist</span>
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => handleOpenCreateNote()}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 px-3.5 py-2 text-xs font-bold text-slate-700 dark:text-slate-200 transition"
-                      >
-                        <Edit3 className="h-3.5 w-3.5 text-rose-500" />
-                        <span>Write Thesis</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* External Tools */}
-                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-[11px] text-slate-400 font-semibold uppercase">External Tools:</span>
-                  <a
-                    href={getTickertapeUrl(cleanSym)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 transition"
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void refreshResearchQuote()}
+                    disabled={isRefreshingResearch}
+                    className={['inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs', secondaryButtonClass].join(' ')}
                   >
-                    <span>Tickertape</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                  <a
-                    href={getTradingViewUrl(`NSE:${cleanSym}`)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 transition"
-                  >
-                    <span>TradingView</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                  <a
-                    href={getGoogleFinanceUrl(cleanSym, 'IN')}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 transition"
-                  >
-                    <span>Google Finance</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                  {overview?.website && (
-                    <a
-                      href={overview.website}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-teal-600 dark:text-teal-400 ml-auto transition"
+                    <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingResearch ? 'animate-spin' : ''}`} />
+                    <span>{isRefreshingResearch ? 'Refreshing...' : 'Refresh Quote'}</span>
+                  </button>
+
+                  {isAlreadyInActiveWatchlist ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex cursor-default items-center gap-1.5 rounded-xl border border-teal-500/30 bg-teal-500/10 px-3.5 py-1.5 text-xs font-semibold text-teal-700 dark:text-teal-300"
                     >
-                      <span>Official Website</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
+                      <Check className="h-3.5 w-3.5" />
+                      <span>In Watchlist</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setIsAddToWatchlistOpen(true)}
+                      className={['inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs', primaryButtonClass].join(' ')}
+                    >
+                      <Bookmark className="h-3.5 w-3.5" />
+                      <span>Add to Watchlist</span>
+                    </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => handleOpenCreateNote()}
+                    className={['inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs', secondaryButtonClass].join(' ')}
+                  >
+                    <Edit3 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                    <span>Write Thesis</span>
+                  </button>
                 </div>
               </div>
 
-              {/* INDIVIDUAL ASSET ANALYSIS SUB-TABS */}
-              <div className="flex flex-wrap items-center rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/80 p-1 w-fit gap-1">
-                <button
-                  type="button"
-                  onClick={() => setAssetTab('overview')}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition flex items-center gap-2 ${
-                    assetTab === 'overview'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <TrendingUp className="h-3.5 w-3.5 text-teal-500" />
-                  <span>Overview</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAssetTab('fundamentals')}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition flex items-center gap-2 ${
-                    assetTab === 'fundamentals'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <PieChart className="h-3.5 w-3.5 text-indigo-500" />
-                  <span>Fundamentals</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAssetTab('technicals')}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition flex items-center gap-2 ${
-                    assetTab === 'technicals'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Activity className="h-3.5 w-3.5 text-cyan-500" />
-                  <span>Technicals</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAssetTab('valuation')}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition flex items-center gap-2 ${
-                    assetTab === 'valuation'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <DollarSign className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>Valuation</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAssetTab('risk')}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition flex items-center gap-2 ${
-                    assetTab === 'risk'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
-                  <span>Risk</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setAssetTab('ai_research')}
-                  className={`rounded-xl px-4 py-2 text-xs font-bold transition flex items-center gap-2 ${
-                    assetTab === 'ai_research'
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Sparkles className="h-3.5 w-3.5 text-purple-500" />
-                  <span>AI Research</span>
-                </button>
-              </div>
-
-              {/* ── SUB-TAB 1: OVERVIEW & CHART ── */}
-              {assetTab === 'overview' && (
-                <div className="space-y-6">
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-4 shadow-xs">
-                    <TradingViewChart
-                      symbol={overview?.symbol || selectedSymbol}
-                      currentPrice={overview?.current_price}
-                      height={420}
-                      showToolbar={true}
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-3.5">
-                      <div className="text-[11px] font-semibold text-slate-500">Day High</div>
-                      <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                        {overview?.day_high ? formatINR(overview.day_high) : '—'}
-                      </div>
+              {isResearchLoading && !overview ? (
+                <div className={CARD_CONTAINER}>
+                  <div className="py-16 text-center">
+                    <Icon name="refresh" className="mx-auto h-6 w-6 animate-spin text-teal-500" />
+                    <div className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">
+                      Loading {cleanSym} research bundle…
                     </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-3.5">
-                      <div className="text-[11px] font-semibold text-slate-500">Day Low</div>
-                      <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                        {overview?.day_low ? formatINR(overview.day_low) : '—'}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-3.5">
-                      <div className="text-[11px] font-semibold text-slate-500">52-Week High</div>
-                      <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                        {overview?.fifty_two_week_high ? formatINR(overview.fifty_two_week_high) : '—'}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-3.5">
-                      <div className="text-[11px] font-semibold text-slate-500">52-Week Low</div>
-                      <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                        {overview?.fifty_two_week_low ? formatINR(overview.fifty_two_week_low) : '—'}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-3.5">
-                      <div className="text-[11px] font-semibold text-slate-500">Market Cap</div>
-                      <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                        {formatCrores(fundamentals?.market_cap_cr)}
-                      </div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-3.5">
-                      <div className="text-[11px] font-semibold text-slate-500">30D Avg Volume</div>
-                      <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                        {overview?.avg_volume ? overview.avg_volume.toLocaleString('en-IN') : '—'}
-                      </div>
+                    <div className="mt-1 text-xs text-slate-400">
+                      Fetching quote, fundamentals, technicals, and valuation
                     </div>
                   </div>
-
-                  {overview?.description && (
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-2.5">
-                        <Building2 className="h-4 w-4 text-teal-500" />
-                        <span>About {overview.name}</span>
-                      </h3>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                        {overview.description}
-                      </p>
-                    </div>
-                  )}
                 </div>
-              )}
-
-              {/* ── SUB-TAB 2: FUNDAMENTALS ── */}
-              {assetTab === 'fundamentals' && (
-                <div className="space-y-6">
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/60 p-4 text-xs">
-                    <div className="flex items-center gap-2">
-                      <Info className="h-4 w-4 text-teal-500 shrink-0" />
-                      <span className="text-slate-600 dark:text-slate-300">
-                        Source: <strong className="text-slate-900 dark:text-white">{fundamentals?.source || 'Exchange Disclosures'}</strong> • Period: <strong className="text-slate-900 dark:text-white">{fundamentals?.reporting_period || 'Latest Disclosed Period'}</strong>
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      Last Validated: {fundamentals?.last_updated || 'Recent'}
-                    </div>
-                  </div>
-
-                  {fundamentals?.data_quality_notes && fundamentals.data_quality_notes.length > 0 && (
-                    <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-400">
-                      <div className="font-bold flex items-center gap-1.5 mb-1">
-                        <AlertCircle className="h-3.5 w-3.5" />
-                        <span>Data Quality Validation Notes:</span>
-                      </div>
-                      <ul className="list-disc list-inside space-y-0.5 text-[11px]">
-                        {fundamentals.data_quality_notes.map((note, idx) => (
-                          <li key={idx}>{note}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                    {/* Valuation */}
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400 mb-4">
-                        <DollarSign className="h-4 w-4" />
-                        <span>Valuation</span>
-                      </div>
-                      <div className="space-y-3 text-xs">
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Trailing P/E</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.pe_trailing ? `${fundamentals.pe_trailing}x` : 'N/A'}
-                          </span>
+              ) : (
+                <>
+                  {/* Hero Asset Header */}
+                  <div className={CARD_CONTAINER}>
+                    <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                      <div className="flex items-start gap-4">
+                        <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-teal-500/15 font-mono text-sm font-bold uppercase text-teal-600 dark:text-teal-400">
+                          {cleanSym.slice(0, 3)}
                         </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Forward P/E</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.pe_forward ? `${fundamentals.pe_forward}x` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Price to Book (P/B)</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.price_to_book ? `${fundamentals.price_to_book}x` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">EV / EBITDA</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.ev_to_ebitda ? `${fundamentals.ev_to_ebitda}x` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5">
-                          <span className="text-slate-500">PEG Ratio</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.peg_ratio ? `${fundamentals.peg_ratio}x` : 'N/A'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Profitability */}
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400 mb-4">
-                        <TrendingUp className="h-4 w-4" />
-                        <span>Profitability & Returns</span>
-                      </div>
-                      <div className="space-y-3 text-xs">
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Return on Equity (ROE)</span>
-                          <span className="font-mono font-bold text-emerald-500">
-                            {fundamentals?.roe !== null && fundamentals?.roe !== undefined ? `${fundamentals.roe}%` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">ROCE (Capital Employed)</span>
-                          <span className="font-mono font-bold text-teal-500">
-                            {fundamentals?.roce !== null && fundamentals?.roce !== undefined ? `${fundamentals.roce}%` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Operating Margin</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.operating_margin !== null && fundamentals?.operating_margin !== undefined ? `${fundamentals.operating_margin}%` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Net Profit Margin</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.profit_margin !== null && fundamentals?.profit_margin !== undefined ? `${fundamentals.profit_margin}%` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5">
-                          <span className="text-slate-500">Revenue Growth (YoY)</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.revenue_growth_yoy !== null && fundamentals?.revenue_growth_yoy !== undefined ? `${fundamentals.revenue_growth_yoy}%` : 'N/A'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Financial Health */}
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 mb-4">
-                        <ShieldAlert className="h-4 w-4" />
-                        <span>Financial Health</span>
-                      </div>
-                      <div className="space-y-3 text-xs">
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Total Debt</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {formatCrores(fundamentals?.total_debt_cr)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Total Cash & Equiv.</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {formatCrores(fundamentals?.total_cash_cr)}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Debt-to-Equity</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.debt_to_equity_ratio ? `${fundamentals.debt_to_equity_ratio}x` : fundamentals?.debt_to_equity ? `${fundamentals.debt_to_equity}%` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Current Ratio</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.current_ratio ? `${fundamentals.current_ratio}x` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5">
-                          <span className="text-slate-500">Interest Coverage</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.interest_coverage ? `${fundamentals.interest_coverage}x` : 'N/A'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Dividends & Earnings */}
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-4">
-                        <Percent className="h-4 w-4" />
-                        <span>Dividends & Earnings</span>
-                      </div>
-                      <div className="space-y-3 text-xs">
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Dividend Yield</span>
-                          <span className="font-mono font-bold text-amber-500">
-                            {fundamentals?.dividend_yield !== null && fundamentals?.dividend_yield !== undefined ? `${fundamentals.dividend_yield}%` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Dividend Per Share</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.dividend_rate ? `₹${fundamentals.dividend_rate}` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Trailing EPS</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.eps_trailing ? `₹${fundamentals.eps_trailing}` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800">
-                          <span className="text-slate-500">Forward EPS</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.eps_forward ? `₹${fundamentals.eps_forward}` : 'N/A'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between items-center py-1.5">
-                          <span className="text-slate-500">Book Value / Share</span>
-                          <span className="font-mono font-bold text-slate-900 dark:text-white">
-                            {fundamentals?.book_value ? `₹${fundamentals.book_value}` : 'N/A'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Multi-Period Financial Statements */}
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                          <Layers className="h-4 w-4 text-indigo-500" />
-                          <span>Audited Financial Statements (in ₹ Crores)</span>
-                        </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          Historical trends consolidated from official annual reports and quarterly exchange filings.
-                        </p>
-                      </div>
-
-                      <div className="flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-1 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setStatementPeriod('annual')}
-                          className={`rounded-lg px-3 py-1 font-semibold transition ${
-                            statementPeriod === 'annual'
-                              ? 'bg-indigo-600 text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          Annual Filings
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setStatementPeriod('quarterly')}
-                          className={`rounded-lg px-3 py-1 font-semibold transition ${
-                            statementPeriod === 'quarterly'
-                              ? 'bg-indigo-600 text-white shadow-xs'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          Quarterly Reports
-                        </button>
-                      </div>
-                    </div>
-
-                    {(() => {
-                      const rows = statementPeriod === 'annual' ? fundamentals?.annual_statements : fundamentals?.quarterly_statements
-                      if (!rows || rows.length === 0 || !rows[0] || !rows[0].period) {
-                        return (
-                          <div className="rounded-xl border border-slate-100 dark:border-slate-800 p-8 text-center text-xs text-slate-500">
-                            Historical multi-period statements are not yet published for this symbol.
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-xl font-bold tracking-[-0.02em] text-slate-900 dark:text-white sm:text-2xl">
+                              {overview?.name || cleanSym}
+                            </h2>
+                            <span className="rounded-full border border-teal-500/25 bg-teal-500/10 px-2.5 py-0.5 font-mono text-xs font-semibold text-teal-700 dark:text-teal-300">
+                              {cleanSym}
+                            </span>
+                            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                              {overview?.exchange || 'NSE'}
+                            </span>
+                            <span className="rounded-full bg-indigo-500/10 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                              {overview?.asset_type || 'STOCK'}
+                            </span>
                           </div>
-                        )
-                      }
-                      return (
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left text-xs">
-                            <thead>
-                              <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400">
-                                <th className="py-2.5 pr-4 font-semibold">Financial Period</th>
-                                <th className="py-2.5 px-3 font-semibold text-right">Revenue</th>
-                                <th className="py-2.5 px-3 font-semibold text-right">Operating Profit</th>
-                                <th className="py-2.5 px-3 font-semibold text-right">Net Income</th>
-                                <th className="py-2.5 px-3 font-semibold text-right">EPS</th>
-                                <th className="py-2.5 px-3 font-semibold text-right">Free Cash Flow</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                              {rows.map((row) => (
-                                <tr key={row.period} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                                  <td className="py-2.5 pr-4 font-medium text-slate-800 dark:text-slate-200">
-                                    {row.period}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right font-mono text-slate-900 dark:text-white">
-                                    {formatCrores(row.revenue)}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right font-mono text-slate-900 dark:text-white">
-                                    {formatCrores(row.operating_income)}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right font-mono text-slate-900 dark:text-white">
-                                    {formatCrores(row.net_income)}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right font-mono text-slate-900 dark:text-white">
-                                    {row.eps ? `₹${row.eps}` : '—'}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right font-mono text-slate-900 dark:text-white">
-                                    {formatCrores(row.free_cashflow)}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                            {overview?.sector ? <span>{overview.sector}</span> : null}
+                            {overview?.industry ? <span>· {overview.industry}</span> : null}
+                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                              <Clock className="h-3 w-3 text-teal-500" />
+                              Updated {overview?.last_updated || 'Waiting for quote'}
+                            </span>
+                          </div>
                         </div>
-                      )
-                    })()}
-                  </div>
-
-                  {/* Peer Comparison */}
-                  {fundamentals?.peers && fundamentals.peers.length > 0 && (
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-3">
-                        <Building2 className="h-4 w-4 text-teal-500" />
-                        <span>Sector Peer Comparison</span>
-                      </h3>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs">
-                          <thead>
-                            <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400">
-                              <th className="py-2.5 pr-4 font-semibold">Company / Peer</th>
-                              <th className="py-2.5 px-3 font-semibold text-right">Trailing P/E</th>
-                              <th className="py-2.5 px-3 font-semibold text-right">Price to Book</th>
-                              <th className="py-2.5 px-3 font-semibold text-right">ROE</th>
-                              <th className="py-2.5 px-3 font-semibold text-right">Market Cap</th>
-                              <th className="py-2.5 pl-3 font-semibold text-right">Action</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                            {fundamentals.peers.map((peer) => (
-                              <tr key={peer.symbol} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
-                                <td className="py-2.5 pr-4">
-                                  <div className="font-bold text-slate-900 dark:text-white">{peer.name}</div>
-                                  <div className="text-[11px] text-teal-600 dark:text-teal-400 font-mono">{peer.symbol}</div>
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-medium text-slate-900 dark:text-white">
-                                  {peer.pe_trailing ? `${peer.pe_trailing}x` : '—'}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-medium text-slate-900 dark:text-white">
-                                  {peer.price_to_book ? `${peer.price_to_book}x` : '—'}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-medium text-emerald-500">
-                                  {peer.roe ? `${peer.roe}%` : '—'}
-                                </td>
-                                <td className="py-2.5 px-3 text-right font-mono font-medium text-slate-900 dark:text-white">
-                                  {formatCrores(peer.market_cap_cr)}
-                                </td>
-                                <td className="py-2.5 pl-3 text-right">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSelectSymbol(peer.symbol, 'fundamentals')}
-                                    className="rounded-lg bg-teal-500/10 hover:bg-teal-500/20 px-2.5 py-1 text-[11px] font-bold text-teal-600 dark:text-teal-400"
-                                  >
-                                    Analyze Peer
-                                  </button>
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
                       </div>
-                    </div>
-                  )}
-                </div>
-              )}
 
-              {/* ── SUB-TAB 3: TECHNICALS ── */}
-              {assetTab === 'technicals' && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Short-Term Outlook</div>
-                      <div className="mt-2 flex items-center gap-3">
-                        <span
-                          className={`rounded-xl px-3 py-1.5 text-xs font-black ${
-                            technicals?.trend_short_term === 'BULLISH'
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : technicals?.trend_short_term === 'BEARISH'
-                              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                              : 'bg-slate-500/15 text-slate-600 dark:text-slate-400'
-                          }`}
-                        >
-                          {technicals?.trend_short_term || 'NEUTRAL'}
-                        </span>
-                        <span className="text-xs text-slate-500">
-                          Derived from 20 SMA & 50 SMA alignment vs current price.
-                        </span>
+                      <div className="rounded-2xl border border-slate-100 bg-slate-50/80 px-5 py-3.5 dark:border-slate-800/60 dark:bg-slate-800/40 sm:text-right">
+                        <div className={LABEL}>Last Traded Price</div>
+                        <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-slate-900 dark:text-white sm:text-3xl">
+                          {overview?.current_price ? formatINR(overview.current_price) : '—'}
+                        </div>
+                        {overview?.change !== null && overview?.change !== undefined ? (
+                          <div
+                            className={[
+                              'mt-1 inline-flex items-center gap-1 font-mono text-xs font-semibold',
+                              isPositive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400',
+                            ].join(' ')}
+                          >
+                            {isPositive ? <ArrowUpRight className="h-3.5 w-3.5" /> : <ArrowDownRight className="h-3.5 w-3.5" />}
+                            <span>
+                              {isPositive ? '+' : ''}
+                              {overview.change} ({formatSignedPct(overview.change_percent || 0)})
+                            </span>
+                          </div>
+                        ) : null}
                       </div>
                     </div>
 
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Long-Term Baseline</div>
-                      <div className="mt-2 flex items-center gap-3">
-                        <span
-                          className={`rounded-xl px-3 py-1.5 text-xs font-black ${
-                            technicals?.trend_long_term === 'BULLISH'
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                              : technicals?.trend_long_term === 'BEARISH'
-                              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                              : 'bg-slate-500/15 text-slate-600 dark:text-slate-400'
-                          }`}
+                    {/* External Tools */}
+                    <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 text-xs dark:border-slate-800">
+                      <span className={LABEL}>External Tools</span>
+                      <a
+                        href={getTickertapeUrl(cleanSym)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        <span>Tickertape</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      <a
+                        href={getTradingViewUrl(`NSE:${cleanSym}`)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        <span>TradingView</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      <a
+                        href={getGoogleFinanceUrl(cleanSym, 'IN')}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                      >
+                        <span>Google Finance</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      {overview?.website ? (
+                        <a
+                          href={overview.website}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ml-auto inline-flex items-center gap-1 rounded-xl bg-teal-500/10 px-3 py-1 text-xs font-semibold text-teal-700 transition-colors hover:bg-teal-500/20 dark:text-teal-300"
                         >
-                          {technicals?.trend_long_term || 'NEUTRAL'}
-                        </span>
-                        <span className="text-xs text-slate-500">
-                          Based on position relative to the 200-day Simple Moving Average.
-                        </span>
-                      </div>
+                          <span>Official Website</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      ) : null}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-3">
-                        <BarChart3 className="h-4 w-4 text-cyan-500" />
-                        <span>Key Moving Averages (SMA)</span>
-                      </h3>
-                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {/* Analysis Sub-Tabs */}
+                  <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm dark:border-slate-800 dark:bg-slate-900/90 w-fit">
+                    {(
+                      [
+                        { key: 'overview', label: 'Overview', icon: TrendingUp },
+                        { key: 'fundamentals', label: 'Fundamentals', icon: PieChart },
+                        { key: 'technicals', label: 'Technicals', icon: Activity },
+                        { key: 'valuation', label: 'Valuation', icon: DollarSign },
+                        { key: 'risk', label: 'Risk', icon: ShieldAlert },
+                        { key: 'ai_research', label: 'AI Research', icon: Sparkles },
+                      ] as const
+                    ).map(({ key, label, icon: SubIcon }) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setAssetTab(key)}
+                        className={[
+                          'inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all',
+                          assetTab === key
+                            ? 'bg-teal-500 text-white shadow-sm'
+                            : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white',
+                        ].join(' ')}
+                      >
+                        <SubIcon className="h-3.5 w-3.5" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* ── SUB-TAB 1: OVERVIEW ── */}
+                  {assetTab === 'overview' && (
+                    <div className="space-y-6">
+                      <div className="rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900/90 sm:p-5">
+                        <TradingViewChart
+                          symbol={overview?.symbol || selectedSymbol}
+                          currentPrice={overview?.current_price}
+                          height={420}
+                          showToolbar={true}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-6">
                         {[
-                          { label: '20-Day SMA (Short Term)', stat: technicals?.sma_20 },
-                          { label: '50-Day SMA (Medium Term)', stat: technicals?.sma_50 },
-                          { label: '200-Day SMA (Long Term Baseline)', stat: technicals?.sma_200 },
-                        ].map(({ label, stat }) => (
-                          <div key={label} className="py-3 flex items-center justify-between text-xs">
-                            <div>
-                              <div className="font-semibold text-slate-800 dark:text-slate-200">{label}</div>
-                              <div className="text-[11px] text-slate-500 font-mono">
-                                {stat?.value ? formatINR(stat.value) : 'N/A'}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              {stat?.distance_pct !== null && stat?.distance_pct !== undefined && (
-                                <span className={`font-mono font-bold ${stat.distance_pct >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                                  {stat.distance_pct >= 0 ? '+' : ''}{stat.distance_pct}%
-                                </span>
-                              )}
-                              <span
-                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                                  stat?.status === 'ABOVE'
-                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                    : stat?.status === 'BELOW'
-                                    ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                                }`}
-                              >
-                                {stat?.status || '—'}
-                              </span>
+                          { label: 'Day High', value: overview?.day_high ? formatINR(overview.day_high) : '—' },
+                          { label: 'Day Low', value: overview?.day_low ? formatINR(overview.day_low) : '—' },
+                          {
+                            label: '52-Week High',
+                            value: overview?.fifty_two_week_high ? formatINR(overview.fifty_two_week_high) : '—',
+                          },
+                          {
+                            label: '52-Week Low',
+                            value: overview?.fifty_two_week_low ? formatINR(overview.fifty_two_week_low) : '—',
+                          },
+                          { label: 'Market Cap', value: formatCrores(fundamentals?.market_cap_cr) },
+                          {
+                            label: '30D Avg Volume',
+                            value: overview?.avg_volume ? overview.avg_volume.toLocaleString('en-IN') : '—',
+                          },
+                        ].map((stat) => (
+                          <div key={stat.label} className={INNER_TILE}>
+                            <div className={LABEL}>{stat.label}</div>
+                            <div className="mt-1.5 font-mono text-sm font-bold text-slate-900 dark:text-white">
+                              {stat.value}
                             </div>
                           </div>
                         ))}
                       </div>
+
+                      {overview?.description ? (
+                        <div className={CARD_CONTAINER}>
+                          <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                            <Building2 className="h-4 w-4 text-teal-500" />
+                            <span>About {overview.name}</span>
+                          </h3>
+                          <p className="whitespace-pre-line text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                            {overview.description}
+                          </p>
+                        </div>
+                      ) : null}
                     </div>
+                  )}
 
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs space-y-4">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <Activity className="h-4 w-4 text-teal-500" />
-                        <span>Momentum Oscillators</span>
-                      </h3>
+                  {/* ── SUB-TAB 2: FUNDAMENTALS ── */}
+                  {assetTab === 'fundamentals' && (
+                    <div className="space-y-6">
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 text-xs shadow-sm dark:border-slate-800 dark:bg-slate-900/90">
+                        <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+                          <Info className="h-4 w-4 shrink-0 text-teal-500" />
+                          <span>
+                            Source:{' '}
+                            <strong className="text-slate-900 dark:text-white">
+                              {fundamentals?.source || 'Exchange Disclosures'}
+                            </strong>{' '}
+                            · Period:{' '}
+                            <strong className="text-slate-900 dark:text-white">
+                              {fundamentals?.reporting_period || 'Latest Disclosed Period'}
+                            </strong>
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Last Validated: {fundamentals?.last_updated || 'Recent'}
+                        </div>
+                      </div>
 
-                      <div className="rounded-xl border border-slate-100 dark:border-slate-800 p-3.5 bg-slate-50/50 dark:bg-slate-950/40">
-                        <div className="flex items-center justify-between text-xs">
-                          <div>
-                            <span className="font-bold text-slate-900 dark:text-white">14-Day RSI</span>
-                            <div className="text-[11px] text-slate-500">Relative Strength Index</div>
+                      {fundamentals?.data_quality_notes && fundamentals.data_quality_notes.length > 0 ? (
+                        <div className="rounded-2xl border border-amber-500/25 bg-amber-500/5 p-4 text-xs text-amber-700 dark:text-amber-300">
+                          <div className="mb-1 flex items-center gap-1.5 font-semibold">
+                            <AlertCircle className="h-4 w-4" />
+                            <span>Data Quality Validation Notes</span>
                           </div>
-                          <div className="text-right">
-                            <span className="font-mono text-base font-black text-slate-900 dark:text-white">
-                              {technicals?.rsi_14 !== null && technicals?.rsi_14 !== undefined ? technicals.rsi_14 : 'N/A'}
+                          <ul className="list-inside list-disc space-y-0.5 text-[11px]">
+                            {fundamentals.data_quality_notes.map((note, idx) => (
+                              <li key={idx}>{note}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
+                        <div className={CARD_CONTAINER}>
+                          <div className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-600 dark:text-teal-400">
+                            <DollarSign className="h-4 w-4" />
+                            <span>Valuation</span>
+                          </div>
+                          <div className="space-y-3 text-xs">
+                            {[
+                              ['Trailing P/E', fundamentals?.pe_trailing ? `${fundamentals.pe_trailing}x` : 'N/A'],
+                              ['Forward P/E', fundamentals?.pe_forward ? `${fundamentals.pe_forward}x` : 'N/A'],
+                              ['Price to Book (P/B)', fundamentals?.price_to_book ? `${fundamentals.price_to_book}x` : 'N/A'],
+                              ['EV / EBITDA', fundamentals?.ev_to_ebitda ? `${fundamentals.ev_to_ebitda}x` : 'N/A'],
+                              ['PEG Ratio', fundamentals?.peg_ratio ? `${fundamentals.peg_ratio}x` : 'N/A'],
+                            ].map(([k, v]) => (
+                              <div key={k} className="flex items-center justify-between border-b border-slate-100 py-1.5 last:border-0 dark:border-slate-800">
+                                <span className="text-slate-500">{k}</span>
+                                <span className="font-mono font-bold text-slate-900 dark:text-white">{v}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className={CARD_CONTAINER}>
+                          <div className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                            <TrendingUp className="h-4 w-4" />
+                            <span>Profitability</span>
+                          </div>
+                          <div className="space-y-3 text-xs">
+                            {[
+                              ['Return on Equity (ROE)', fundamentals?.roe != null ? `${fundamentals.roe}%` : 'N/A', 'text-emerald-600 dark:text-emerald-400'],
+                              ['ROCE (Capital Employed)', fundamentals?.roce != null ? `${fundamentals.roce}%` : 'N/A', 'text-teal-600 dark:text-teal-400'],
+                              ['Operating Margin', fundamentals?.operating_margin != null ? `${fundamentals.operating_margin}%` : 'N/A', 'text-slate-900 dark:text-white'],
+                              ['Net Profit Margin', fundamentals?.profit_margin != null ? `${fundamentals.profit_margin}%` : 'N/A', 'text-slate-900 dark:text-white'],
+                              ['Revenue Growth (YoY)', fundamentals?.revenue_growth_yoy != null ? `${fundamentals.revenue_growth_yoy}%` : 'N/A', 'text-slate-900 dark:text-white'],
+                            ].map(([k, v, tone]) => (
+                              <div key={k} className="flex items-center justify-between border-b border-slate-100 py-1.5 last:border-0 dark:border-slate-800">
+                                <span className="text-slate-500">{k}</span>
+                                <span className={`font-mono font-bold ${tone}`}>{v}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className={CARD_CONTAINER}>
+                          <div className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                            <ShieldAlert className="h-4 w-4" />
+                            <span>Financial Health</span>
+                          </div>
+                          <div className="space-y-3 text-xs">
+                            {[
+                              ['Total Debt', formatCrores(fundamentals?.total_debt_cr)],
+                              ['Total Cash & Equiv.', formatCrores(fundamentals?.total_cash_cr)],
+                              [
+                                'Debt-to-Equity',
+                                fundamentals?.debt_to_equity_ratio
+                                  ? `${fundamentals.debt_to_equity_ratio}x`
+                                  : fundamentals?.debt_to_equity
+                                    ? `${fundamentals.debt_to_equity}%`
+                                    : 'N/A',
+                              ],
+                              ['Current Ratio', fundamentals?.current_ratio ? `${fundamentals.current_ratio}x` : 'N/A'],
+                              ['Interest Coverage', fundamentals?.interest_coverage ? `${fundamentals.interest_coverage}x` : 'N/A'],
+                            ].map(([k, v]) => (
+                              <div key={k} className="flex items-center justify-between border-b border-slate-100 py-1.5 last:border-0 dark:border-slate-800">
+                                <span className="text-slate-500">{k}</span>
+                                <span className="font-mono font-bold text-slate-900 dark:text-white">{v}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className={CARD_CONTAINER}>
+                          <div className="mb-4 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+                            <Percent className="h-4 w-4" />
+                            <span>Dividends & Earnings</span>
+                          </div>
+                          <div className="space-y-3 text-xs">
+                            {[
+                              ['Dividend Yield', fundamentals?.dividend_yield != null ? `${fundamentals.dividend_yield}%` : 'N/A'],
+                              ['Dividend Per Share', fundamentals?.dividend_rate ? `₹${fundamentals.dividend_rate}` : 'N/A'],
+                              ['Trailing EPS', fundamentals?.eps_trailing ? `₹${fundamentals.eps_trailing}` : 'N/A'],
+                              ['Forward EPS', fundamentals?.eps_forward ? `₹${fundamentals.eps_forward}` : 'N/A'],
+                              ['Book Value / Share', fundamentals?.book_value ? `₹${fundamentals.book_value}` : 'N/A'],
+                            ].map(([k, v]) => (
+                              <div key={k} className="flex items-center justify-between border-b border-slate-100 py-1.5 last:border-0 dark:border-slate-800">
+                                <span className="text-slate-500">{k}</span>
+                                <span className="font-mono font-bold text-slate-900 dark:text-white">{v}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Financial Statements */}
+                      <div className={CARD_CONTAINER}>
+                        <div className="flex flex-col gap-3 border-b border-slate-100 pb-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex items-center gap-3">
+                            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                              <Layers className="h-5 w-5" />
                             </span>
                             <div>
-                              <span
-                                className={`rounded-full px-2 py-0.2 text-[10px] font-bold ${
-                                  technicals?.rsi_condition === 'OVERBOUGHT'
-                                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                                    : technicals?.rsi_condition === 'OVERSOLD'
-                                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                                    : 'bg-slate-500/15 text-slate-600 dark:text-slate-300'
-                                }`}
-                              >
-                                {technicals?.rsi_condition || 'NEUTRAL'}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-100 dark:border-slate-800 p-3.5 bg-slate-50/50 dark:bg-slate-950/40">
-                        <div className="flex items-center justify-between text-xs mb-2">
-                          <span className="font-bold text-slate-900 dark:text-white">MACD (12, 26, 9)</span>
-                          <span
-                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                              technicals?.macd_status === 'BULLISH'
-                                ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                : 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {technicals?.macd_status || 'NEUTRAL'}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-2 text-center text-xs">
-                          <div>
-                            <div className="text-[10px] text-slate-400">MACD Line</div>
-                            <div className="font-mono font-bold text-slate-900 dark:text-white">{technicals?.macd_line ?? '—'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-slate-400">Signal Line</div>
-                            <div className="font-mono font-bold text-slate-900 dark:text-white">{technicals?.macd_signal ?? '—'}</div>
-                          </div>
-                          <div>
-                            <div className="text-[10px] text-slate-400">Histogram</div>
-                            <div className={`font-mono font-bold ${(technicals?.macd_hist || 0) >= 0 ? 'text-emerald-500' : 'text-rose-500'}`}>
-                              {technicals?.macd_hist ?? '—'}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-3">
-                      <Scale className="h-4 w-4 text-indigo-500" />
-                      <span>Support & Resistance Levels (Floor Pivots)</span>
-                    </h3>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-center text-xs">
-                      <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3">
-                        <div className="text-[11px] font-bold text-rose-500">Resistance 2 (R2)</div>
-                        <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                          {technicals?.resistance_2 ? formatINR(technicals.resistance_2) : '—'}
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3">
-                        <div className="text-[11px] font-bold text-rose-500">Resistance 1 (R1)</div>
-                        <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                          {technicals?.resistance_1 ? formatINR(technicals.resistance_1) : '—'}
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-3">
-                        <div className="text-[11px] font-bold text-teal-600 dark:text-teal-400">Pivot Point (P)</div>
-                        <div className="mt-1 font-mono text-sm font-black text-slate-900 dark:text-white">
-                          {technicals?.pivot_point ? formatINR(technicals.pivot_point) : '—'}
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
-                        <div className="text-[11px] font-bold text-emerald-500">Support 1 (S1)</div>
-                        <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                          {technicals?.support_1 ? formatINR(technicals.support_1) : '—'}
-                        </div>
-                      </div>
-                      <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
-                        <div className="text-[11px] font-bold text-emerald-500">Support 2 (S2)</div>
-                        <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
-                          {technicals?.support_2 ? formatINR(technicals.support_2) : '—'}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* ── SUB-TAB 4: VALUATION ── */}
-              {assetTab === 'valuation' && (
-                <div className="space-y-6">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="text-xs font-semibold text-slate-400 uppercase">Current Trailing P/E</div>
-                      <div className="mt-1 text-2xl font-black font-mono text-slate-900 dark:text-white">
-                        {valuation?.trailing_pe ? `${valuation.trailing_pe}x` : 'N/A'}
-                      </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        Trailing 12-month normalized earnings multiple.
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="text-xs font-semibold text-slate-400 uppercase">Price to Book (P/B)</div>
-                      <div className="mt-1 text-2xl font-black font-mono text-slate-900 dark:text-white">
-                        {valuation?.price_to_book ? `${valuation.price_to_book}x` : 'N/A'}
-                      </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        Book value per share: {valuation?.book_value ? `₹${valuation.book_value}` : 'N/A'}
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-teal-500/30 bg-teal-500/5 p-5 shadow-xs">
-                      <div className="text-xs font-bold text-teal-600 dark:text-teal-400 uppercase">Graham Fair Value Number</div>
-                      <div className="mt-1 text-2xl font-black font-mono text-slate-900 dark:text-white">
-                        {valuation?.graham_number ? formatINR(valuation.graham_number) : 'N/A'}
-                      </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        Classical metric: √(22.5 × EPS × BVPS).
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-1">
-                      <DollarSign className="h-4 w-4 text-emerald-500" />
-                      <span>Fair Value Scenarios & Assumptions</span>
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                      Transparent price targets calculated directly from trailing run-rate earnings and multiple rerating scenarios.
-                    </p>
-
-                    {valuation?.scenarios && valuation.scenarios.length > 0 ? (
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        {valuation.scenarios.map((sc) => {
-                          const isUp = sc.implied_upside_pct >= 0
-                          return (
-                            <div
-                              key={sc.scenario}
-                              className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 p-4"
-                            >
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="font-bold text-slate-900 dark:text-white">{sc.scenario}</span>
-                                <span className="rounded-md bg-slate-200 dark:bg-slate-800 px-2 py-0.5 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300">
-                                  {sc.target_pe}x P/E
-                                </span>
-                              </div>
-
-                              <div className="mt-3">
-                                <div className="text-[11px] text-slate-400">Target Fair Value</div>
-                                <div className="text-xl font-black font-mono text-slate-900 dark:text-white">
-                                  {formatINR(sc.target_price)}
-                                </div>
-                              </div>
-
-                              <div className="mt-2 flex items-center gap-1.5 text-xs font-bold">
-                                <span className="text-[11px] text-slate-500">Implied Return:</span>
-                                <span className={`font-mono ${isUp ? 'text-emerald-500' : 'text-rose-500'}`}>
-                                  {isUp ? '+' : ''}{sc.implied_upside_pct}%
-                                </span>
-                              </div>
-
-                              <p className="mt-3 text-[11px] text-slate-500 leading-relaxed border-t border-slate-200 dark:border-slate-800/60 pt-2">
-                                {sc.description}
+                              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                Audited Financial Statements (in ₹ Crores)
+                              </h3>
+                              <p className="text-xs text-slate-400">
+                                Historical trends consolidated from official annual reports and quarterly filings
                               </p>
                             </div>
-                          )
-                        })}
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-slate-100 dark:border-slate-800 p-6 text-center text-xs text-slate-500">
-                        Valuation scenarios require positive trailing EPS to compute reliably.
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
+                          </div>
 
-              {/* ── SUB-TAB 5: RISK ── */}
-              {assetTab === 'risk' && (
-                <div className="space-y-6">
-                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                          <ShieldAlert className="h-4 w-4 text-amber-500" />
-                          <span>Quantitative Risk Assessment</span>
-                        </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                          Audited balance sheet leverage, working capital liquidity, and historical return drawdowns.
-                        </p>
-                      </div>
-                      <div>
-                        <span
-                          className={`rounded-xl px-4 py-2 text-xs font-black uppercase ${
-                            risk?.overall_risk_rating === 'LOW'
-                              ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                              : risk?.overall_risk_rating === 'HIGH'
-                              ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30'
-                              : 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                          }`}
-                        >
-                          {risk?.overall_risk_rating || 'MODERATE'} RISK
-                        </span>
-                      </div>
-                    </div>
-                  </div>
+                          <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1 text-xs dark:border-slate-800 dark:bg-slate-800">
+                            <button
+                              type="button"
+                              onClick={() => setStatementPeriod('annual')}
+                              className={[
+                                'rounded-lg px-3 py-1.5 font-semibold transition-all',
+                                statementPeriod === 'annual'
+                                  ? 'bg-teal-500 text-white shadow-sm'
+                                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
+                              ].join(' ')}
+                            >
+                              Annual Filings
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setStatementPeriod('quarterly')}
+                              className={[
+                                'rounded-lg px-3 py-1.5 font-semibold transition-all',
+                                statementPeriod === 'quarterly'
+                                  ? 'bg-teal-500 text-white shadow-sm'
+                                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
+                              ].join(' ')}
+                            >
+                              Quarterly Reports
+                            </button>
+                          </div>
+                        </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="text-xs font-semibold text-slate-400 uppercase">1Y Annualized Volatility</div>
-                      <div className="mt-1 text-2xl font-black font-mono text-slate-900 dark:text-white">
-                        {risk?.volatility_1y_annualized ? `${risk.volatility_1y_annualized}%` : 'N/A'}
-                      </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        Standard deviation of daily log-returns scaled to 252 trading days.
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="text-xs font-semibold text-slate-400 uppercase">Max Drawdown (52W)</div>
-                      <div className="mt-1 text-2xl font-black font-mono text-rose-500">
-                        {risk?.max_drawdown_1y ? `${risk.max_drawdown_1y}%` : 'N/A'}
-                      </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        Deepest peak-to-trough decline over the past 12 months.
-                      </div>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <div className="text-xs font-semibold text-slate-400 uppercase">Beta vs Market</div>
-                      <div className="mt-1 text-2xl font-black font-mono text-slate-900 dark:text-white">
-                        {risk?.beta ? `${risk.beta}x` : '1.00x'}
-                      </div>
-                      <div className="mt-1 text-[11px] text-slate-500">
-                        Sensitivity to broader benchmark index fluctuations.
-                      </div>
-                    </div>
-                  </div>
-
-                  {risk?.risk_indicators && risk.risk_indicators.length > 0 && (
-                    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 p-5 shadow-xs">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3">
-                        Balance Sheet & Liquidity Checklist
-                      </h3>
-                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {risk.risk_indicators.map((ind) => (
-                          <div key={ind.name} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                            <div>
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-slate-900 dark:text-white">{ind.name}</span>
-                                <span className="rounded-sm bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 text-[10px] text-slate-500">
-                                  {ind.category}
-                                </span>
+                        {(() => {
+                          const rows =
+                            statementPeriod === 'annual'
+                              ? fundamentals?.annual_statements
+                              : fundamentals?.quarterly_statements
+                          if (!rows || rows.length === 0 || !rows[0] || !rows[0].period) {
+                            return (
+                              <div className="py-10 text-center text-xs text-slate-400">
+                                Historical multi-period statements are not yet published for this symbol.
                               </div>
-                              <p className="text-[11px] text-slate-500 mt-0.5">{ind.explanation}</p>
+                            )
+                          }
+                          return (
+                            <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                              <table className="w-full text-left text-xs">
+                                <thead className="border-b border-slate-200 bg-slate-50 font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                                  <tr>
+                                    <th className="px-4 py-3.5">Financial Period</th>
+                                    <th className="px-4 py-3.5 text-right font-mono">Revenue</th>
+                                    <th className="px-4 py-3.5 text-right font-mono">Operating Profit</th>
+                                    <th className="px-4 py-3.5 text-right font-mono">Net Income</th>
+                                    <th className="px-4 py-3.5 text-right font-mono">EPS</th>
+                                    <th className="px-4 py-3.5 text-right font-mono">Free Cash Flow</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                                  {rows.map((row) => (
+                                    <tr key={row.period} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                      <td className="px-4 py-3.5 font-semibold text-slate-800 dark:text-slate-200">
+                                        {row.period}
+                                      </td>
+                                      <td className="px-4 py-3.5 text-right font-mono text-slate-900 dark:text-white">
+                                        {formatCrores(row.revenue)}
+                                      </td>
+                                      <td className="px-4 py-3.5 text-right font-mono text-slate-900 dark:text-white">
+                                        {formatCrores(row.operating_income)}
+                                      </td>
+                                      <td className="px-4 py-3.5 text-right font-mono text-slate-900 dark:text-white">
+                                        {formatCrores(row.net_income)}
+                                      </td>
+                                      <td className="px-4 py-3.5 text-right font-mono text-slate-900 dark:text-white">
+                                        {row.eps ? `₹${row.eps}` : '—'}
+                                      </td>
+                                      <td className="px-4 py-3.5 text-right font-mono text-slate-900 dark:text-white">
+                                        {formatCrores(row.free_cashflow)}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
                             </div>
-                            <div className="flex items-center gap-3 self-end sm:self-center">
-                              <span className="font-mono font-bold text-slate-900 dark:text-white">{ind.value_display}</span>
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                                  ind.status === 'LOW'
-                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                    : ind.status === 'HIGH'
-                                    ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                                    : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                                }`}
-                              >
-                                {ind.status} RISK
-                              </span>
+                          )
+                        })()}
+                      </div>
+
+                      {/* Peer Comparison */}
+                      {fundamentals?.peers && fundamentals.peers.length > 0 ? (
+                        <div className={CARD_CONTAINER}>
+                          <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                            <Building2 className="h-4 w-4 text-teal-500" />
+                            <span>Sector Peer Comparison</span>
+                          </h3>
+                          <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
+                            <table className="w-full text-left text-xs">
+                              <thead className="border-b border-slate-200 bg-slate-50 font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                                <tr>
+                                  <th className="px-4 py-3.5">Company / Peer</th>
+                                  <th className="px-4 py-3.5 text-right font-mono">Trailing P/E</th>
+                                  <th className="px-4 py-3.5 text-right font-mono">Price to Book</th>
+                                  <th className="px-4 py-3.5 text-right font-mono">ROE</th>
+                                  <th className="px-4 py-3.5 text-right font-mono">Market Cap</th>
+                                  <th className="px-4 py-3.5 text-right">Action</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                                {fundamentals.peers.map((peer) => (
+                                  <tr key={peer.symbol} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                                    <td className="px-4 py-3.5">
+                                      <div className="font-semibold text-slate-900 dark:text-white">{peer.name}</div>
+                                      <div className="font-mono text-[11px] text-teal-600 dark:text-teal-400">{peer.symbol}</div>
+                                    </td>
+                                    <td className="px-4 py-3.5 text-right font-mono font-medium text-slate-900 dark:text-white">
+                                      {peer.pe_trailing ? `${peer.pe_trailing}x` : '—'}
+                                    </td>
+                                    <td className="px-4 py-3.5 text-right font-mono font-medium text-slate-900 dark:text-white">
+                                      {peer.price_to_book ? `${peer.price_to_book}x` : '—'}
+                                    </td>
+                                    <td className="px-4 py-3.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                                      {peer.roe ? `${peer.roe}%` : '—'}
+                                    </td>
+                                    <td className="px-4 py-3.5 text-right font-mono font-medium text-slate-900 dark:text-white">
+                                      {formatCrores(peer.market_cap_cr)}
+                                    </td>
+                                    <td className="px-4 py-3.5 text-right">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleSelectSymbol(peer.symbol, 'fundamentals')}
+                                        className="rounded-xl bg-teal-500/10 px-3 py-1.5 text-[11px] font-semibold text-teal-700 hover:bg-teal-500/20 dark:text-teal-300"
+                                      >
+                                        Analyze Peer
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+
+                  {/* ── SUB-TAB 3: TECHNICALS ── */}
+                  {assetTab === 'technicals' && (
+                    <div className="space-y-6">
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <div className={CARD_CONTAINER}>
+                          <div className={LABEL}>Short-Term Outlook</div>
+                          <div className="mt-3 flex items-center gap-3">
+                            <span
+                              className={[
+                                'rounded-xl px-3 py-1.5 text-xs font-bold',
+                                technicals?.trend_short_term === 'BULLISH'
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : technicals?.trend_short_term === 'BEARISH'
+                                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                    : 'bg-slate-500/15 text-slate-600 dark:text-slate-300',
+                              ].join(' ')}
+                            >
+                              {technicals?.trend_short_term || 'NEUTRAL'}
+                            </span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                              Derived from 20 SMA &amp; 50 SMA alignment vs current price.
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className={CARD_CONTAINER}>
+                          <div className={LABEL}>Long-Term Baseline</div>
+                          <div className="mt-3 flex items-center gap-3">
+                            <span
+                              className={[
+                                'rounded-xl px-3 py-1.5 text-xs font-bold',
+                                technicals?.trend_long_term === 'BULLISH'
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : technicals?.trend_long_term === 'BEARISH'
+                                    ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                    : 'bg-slate-500/15 text-slate-600 dark:text-slate-300',
+                              ].join(' ')}
+                            >
+                              {technicals?.trend_long_term || 'NEUTRAL'}
+                            </span>
+                            <span className="text-xs text-slate-500 dark:text-slate-400">
+                              Based on position relative to the 200-day Simple Moving Average.
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                        <div className={CARD_CONTAINER}>
+                          <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                            <BarChart3 className="h-4 w-4 text-teal-500" />
+                            <span>Key Moving Averages (SMA)</span>
+                          </h3>
+                          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {[
+                              { label: '20-Day SMA (Short Term)', stat: technicals?.sma_20 },
+                              { label: '50-Day SMA (Medium Term)', stat: technicals?.sma_50 },
+                              { label: '200-Day SMA (Long Term Baseline)', stat: technicals?.sma_200 },
+                            ].map(({ label, stat }) => (
+                              <div key={label} className="flex items-center justify-between py-3 text-xs">
+                                <div>
+                                  <div className="font-semibold text-slate-800 dark:text-slate-200">{label}</div>
+                                  <div className="font-mono text-[11px] text-slate-500">
+                                    {stat?.value ? formatINR(stat.value) : 'N/A'}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  {stat?.distance_pct !== null && stat?.distance_pct !== undefined ? (
+                                    <span
+                                      className={`font-mono font-bold ${stat.distance_pct >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}
+                                    >
+                                      {stat.distance_pct >= 0 ? '+' : ''}
+                                      {stat.distance_pct}%
+                                    </span>
+                                  ) : null}
+                                  <span
+                                    className={[
+                                      'rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                      stat?.status === 'ABOVE'
+                                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                        : stat?.status === 'BELOW'
+                                          ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800',
+                                    ].join(' ')}
+                                  >
+                                    {stat?.status || '—'}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className={`${CARD_CONTAINER} space-y-4`}>
+                          <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                            <Activity className="h-4 w-4 text-teal-500" />
+                            <span>Momentum Oscillators</span>
+                          </h3>
+
+                          <div className={INNER_TILE}>
+                            <div className="flex items-center justify-between text-xs">
+                              <div>
+                                <span className="font-semibold text-slate-900 dark:text-white">14-Day RSI</span>
+                                <div className="text-[11px] text-slate-500">Relative Strength Index</div>
+                              </div>
+                              <div className="text-right">
+                                <span className="font-mono text-lg font-bold text-slate-900 dark:text-white">
+                                  {technicals?.rsi_14 !== null && technicals?.rsi_14 !== undefined ? technicals.rsi_14 : 'N/A'}
+                                </span>
+                                <div>
+                                  <span
+                                    className={[
+                                      'rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                      technicals?.rsi_condition === 'OVERBOUGHT'
+                                        ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                        : technicals?.rsi_condition === 'OVERSOLD'
+                                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                          : 'bg-slate-500/15 text-slate-600 dark:text-slate-300',
+                                    ].join(' ')}
+                                  >
+                                    {technicals?.rsi_condition || 'NEUTRAL'}
+                                  </span>
+                                </div>
+                              </div>
                             </div>
                           </div>
-                        ))}
+
+                          <div className={INNER_TILE}>
+                            <div className="mb-3 flex items-center justify-between text-xs">
+                              <span className="font-semibold text-slate-900 dark:text-white">MACD (12, 26, 9)</span>
+                              <span
+                                className={[
+                                  'rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                  technicals?.macd_status === 'BULLISH'
+                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                    : 'bg-rose-500/10 text-rose-600 dark:text-rose-400',
+                                ].join(' ')}
+                              >
+                                {technicals?.macd_status || 'NEUTRAL'}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                              <div>
+                                <div className={LABEL}>MACD Line</div>
+                                <div className="mt-1 font-mono font-bold text-slate-900 dark:text-white">
+                                  {technicals?.macd_line ?? '—'}
+                                </div>
+                              </div>
+                              <div>
+                                <div className={LABEL}>Signal Line</div>
+                                <div className="mt-1 font-mono font-bold text-slate-900 dark:text-white">
+                                  {technicals?.macd_signal ?? '—'}
+                                </div>
+                              </div>
+                              <div>
+                                <div className={LABEL}>Histogram</div>
+                                <div
+                                  className={`mt-1 font-mono font-bold ${(technicals?.macd_hist || 0) >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}
+                                >
+                                  {technicals?.macd_hist ?? '—'}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className={CARD_CONTAINER}>
+                        <h3 className="mb-4 flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                          <Scale className="h-4 w-4 text-indigo-500" />
+                          <span>Support &amp; Resistance Levels (Floor Pivots)</span>
+                        </h3>
+                        <div className="grid grid-cols-2 gap-3 text-center text-xs sm:grid-cols-5">
+                          <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-3.5">
+                            <div className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">Resistance 2 (R2)</div>
+                            <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
+                              {technicals?.resistance_2 ? formatINR(technicals.resistance_2) : '—'}
+                            </div>
+                          </div>
+                          <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-3.5">
+                            <div className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">Resistance 1 (R1)</div>
+                            <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
+                              {technicals?.resistance_1 ? formatINR(technicals.resistance_1) : '—'}
+                            </div>
+                          </div>
+                          <div className="rounded-2xl border border-teal-500/30 bg-teal-500/10 p-3.5">
+                            <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-300">Pivot Point (P)</div>
+                            <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
+                              {technicals?.pivot_point ? formatINR(technicals.pivot_point) : '—'}
+                            </div>
+                          </div>
+                          <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-3.5">
+                            <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Support 1 (S1)</div>
+                            <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
+                              {technicals?.support_1 ? formatINR(technicals.support_1) : '—'}
+                            </div>
+                          </div>
+                          <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-3.5">
+                            <div className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Support 2 (S2)</div>
+                            <div className="mt-1 font-mono text-sm font-bold text-slate-900 dark:text-white">
+                              {technicals?.support_2 ? formatINR(technicals.support_2) : '—'}
+                            </div>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   )}
-                </div>
-              )}
 
-              {/* ── SUB-TAB 6: AI RESEARCH ── */}
-              {assetTab === 'ai_research' && (
-                <div className="space-y-5">
-                  <div className="flex flex-col gap-4 rounded-2xl border border-purple-500/20 bg-purple-500/5 p-5 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400">
-                        <Sparkles className="h-5 w-5" />
+                  {/* ── SUB-TAB 4: VALUATION ── */}
+                  {assetTab === 'valuation' && (
+                    <div className="space-y-6">
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                        <div className={CARD_CONTAINER}>
+                          <div className={LABEL}>Current Trailing P/E</div>
+                          <div className="mt-2 font-mono text-2xl font-bold text-slate-900 dark:text-white">
+                            {valuation?.trailing_pe ? `${valuation.trailing_pe}x` : 'N/A'}
+                          </div>
+                          <div className="mt-1 text-xs text-slate-400">
+                            Trailing 12-month normalized earnings multiple.
+                          </div>
+                        </div>
+
+                        <div className={CARD_CONTAINER}>
+                          <div className={LABEL}>Price to Book (P/B)</div>
+                          <div className="mt-2 font-mono text-2xl font-bold text-slate-900 dark:text-white">
+                            {valuation?.price_to_book ? `${valuation.price_to_book}x` : 'N/A'}
+                          </div>
+                          <div className="mt-1 text-xs text-slate-400">
+                            Book value per share: {valuation?.book_value ? `₹${valuation.book_value}` : 'N/A'}
+                          </div>
+                        </div>
+
+                        <div className="rounded-3xl border border-teal-500/30 bg-teal-500/5 p-6 shadow-sm sm:p-7">
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-teal-600 dark:text-teal-400">
+                            Graham Fair Value Number
+                          </div>
+                          <div className="mt-2 font-mono text-2xl font-bold text-slate-900 dark:text-white">
+                            {valuation?.graham_number ? formatINR(valuation.graham_number) : 'N/A'}
+                          </div>
+                          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                            Classical metric: √(22.5 × EPS × BVPS).
+                          </div>
+                        </div>
                       </div>
-                      <div>
-                        <h3 className="text-base font-black text-slate-900 dark:text-white">AI Research Report</h3>
-                        <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                          Recent news, brokerage calls and how the company is doing — summarised by AI from Google News headlines and Yahoo Finance data. None of your portfolio data is used.
+
+                      <div className={CARD_CONTAINER}>
+                        <h3 className="mb-1 flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
+                          <DollarSign className="h-4 w-4 text-emerald-500" />
+                          <span>Fair Value Scenarios &amp; Assumptions</span>
+                        </h3>
+                        <p className="mb-5 text-xs text-slate-400">
+                          Transparent price targets calculated directly from trailing run-rate earnings and multiple rerating scenarios.
                         </p>
+
+                        {valuation?.scenarios && valuation.scenarios.length > 0 ? (
+                          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                            {valuation.scenarios.map((sc) => {
+                              const isUp = sc.implied_upside_pct >= 0
+                              return (
+                                <div key={sc.scenario} className={INNER_TILE}>
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className="font-semibold text-slate-900 dark:text-white">{sc.scenario}</span>
+                                    <span className="rounded-md bg-slate-200 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                      {sc.target_pe}x P/E
+                                    </span>
+                                  </div>
+                                  <div className="mt-3">
+                                    <div className={LABEL}>Target Fair Value</div>
+                                    <div className="mt-1 font-mono text-xl font-bold text-slate-900 dark:text-white">
+                                      {formatINR(sc.target_price)}
+                                    </div>
+                                  </div>
+                                  <div className="mt-2 flex items-center gap-1.5 text-xs font-semibold">
+                                    <span className="text-slate-500">Implied Return:</span>
+                                    <span className={`font-mono ${isUp ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                                      {isUp ? '+' : ''}
+                                      {sc.implied_upside_pct}%
+                                    </span>
+                                  </div>
+                                  <p className="mt-3 border-t border-slate-200/70 pt-2.5 text-[11px] leading-relaxed text-slate-500 dark:border-slate-700/60">
+                                    {sc.description}
+                                  </p>
+                                </div>
+                              )
+                            })}
+                          </div>
+                        ) : (
+                          <div className="py-10 text-center text-xs text-slate-400">
+                            Valuation scenarios require positive trailing EPS to compute reliably.
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <div className="flex shrink-0 flex-wrap gap-2">
-                      {!selectedAIReport && <button
-                        type="button"
-                        disabled={isGeneratingAIResearch || !overview}
-                        onClick={() => { void generateAIResearch(false) }}
-                        className="inline-flex items-center justify-center gap-2 rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <Sparkles className={`h-4 w-4 ${isGeneratingAIResearch ? 'animate-pulse' : ''}`} />
-                        {isGeneratingAIResearch ? 'Generating…' : 'Generate report'}
-                      </button>}
-                      {selectedAIReport && (
-                        <button
-                          type="button"
-                          disabled={isGeneratingAIResearch || !overview}
-                          onClick={() => { void generateAIResearch(true) }}
-                          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  )}
+
+                  {/* ── SUB-TAB 5: RISK ── */}
+                  {assetTab === 'risk' && (
+                    <div className="space-y-6">
+                      <div className={CARD_CONTAINER}>
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex items-center gap-3">
+                            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                              <ShieldAlert className="h-5 w-5" />
+                            </span>
+                            <div>
+                              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                Quantitative Risk Assessment
+                              </h3>
+                              <p className="text-xs text-slate-400">
+                                Audited balance sheet leverage, working capital liquidity, and historical return drawdowns
+                              </p>
+                            </div>
+                          </div>
+                          <span
+                            className={[
+                              'self-start rounded-xl border px-3.5 py-1.5 text-xs font-bold uppercase sm:self-auto',
+                              risk?.overall_risk_rating === 'LOW'
+                                ? 'border-emerald-500/30 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                : risk?.overall_risk_rating === 'HIGH'
+                                  ? 'border-rose-500/30 bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                                  : 'border-amber-500/30 bg-amber-500/15 text-amber-600 dark:text-amber-400',
+                            ].join(' ')}
+                          >
+                            {risk?.overall_risk_rating || 'MODERATE'} RISK
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <div className={CARD_CONTAINER}>
+                          <div className={LABEL}>1Y Annualized Volatility</div>
+                          <div className="mt-2 font-mono text-2xl font-bold text-slate-900 dark:text-white">
+                            {risk?.volatility_1y_annualized ? `${risk.volatility_1y_annualized}%` : 'N/A'}
+                          </div>
+                          <div className="mt-1 text-xs text-slate-400">
+                            Standard deviation of daily log-returns scaled to 252 trading days.
+                          </div>
+                        </div>
+
+                        <div className={CARD_CONTAINER}>
+                          <div className={LABEL}>Max Drawdown (52W)</div>
+                          <div className="mt-2 font-mono text-2xl font-bold text-rose-600 dark:text-rose-400">
+                            {risk?.max_drawdown_1y ? `${risk.max_drawdown_1y}%` : 'N/A'}
+                          </div>
+                          <div className="mt-1 text-xs text-slate-400">
+                            Deepest peak-to-trough decline over the past 12 months.
+                          </div>
+                        </div>
+
+                        <div className={CARD_CONTAINER}>
+                          <div className={LABEL}>Beta vs Market</div>
+                          <div className="mt-2 font-mono text-2xl font-bold text-slate-900 dark:text-white">
+                            {risk?.beta ? `${risk.beta}x` : '1.00x'}
+                          </div>
+                          <div className="mt-1 text-xs text-slate-400">
+                            Sensitivity to broader benchmark index fluctuations.
+                          </div>
+                        </div>
+                      </div>
+
+                      {risk?.risk_indicators && risk.risk_indicators.length > 0 ? (
+                        <div className={CARD_CONTAINER}>
+                          <h3 className="mb-4 text-sm font-semibold text-slate-900 dark:text-white">
+                            Balance Sheet &amp; Liquidity Checklist
+                          </h3>
+                          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {risk.risk_indicators.map((ind) => (
+                              <div key={ind.name} className="flex flex-col justify-between gap-2 py-3 text-xs sm:flex-row sm:items-center">
+                                <div>
+                                  <div className="flex items-center gap-2">
+                                    <span className="font-semibold text-slate-900 dark:text-white">{ind.name}</span>
+                                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800">
+                                      {ind.category}
+                                    </span>
+                                  </div>
+                                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{ind.explanation}</p>
+                                </div>
+                                <div className="flex items-center gap-3 self-end sm:self-center">
+                                  <span className="font-mono font-bold text-slate-900 dark:text-white">{ind.value_display}</span>
+                                  <span
+                                    className={[
+                                      'rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                      ind.status === 'LOW'
+                                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                        : ind.status === 'HIGH'
+                                          ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                          : 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+                                    ].join(' ')}
+                                  >
+                                    {ind.status} RISK
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
+
+                  {/* ── SUB-TAB 6: AI RESEARCH ── */}
+                  {assetTab === 'ai_research' && (
+                    <div className="space-y-5">
+                      <div className={CARD_CONTAINER}>
+                        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex items-start gap-3">
+                            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                              <Sparkles className="h-5 w-5" />
+                            </div>
+                            <div>
+                              <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                                AI Research Report
+                              </h3>
+                              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                                Recent news, brokerage calls, and company performance summarised from Google News headlines and Yahoo Finance data. None of your portfolio data is used.
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 flex-wrap gap-2">
+                            {!selectedAIReport ? (
+                              <button
+                                type="button"
+                                disabled={isGeneratingAIResearch || !overview}
+                                onClick={() => void generateAIResearch(false)}
+                                className={['rounded-xl px-4 py-2 text-xs', primaryButtonClass].join(' ')}
+                              >
+                                <Sparkles className={`h-4 w-4 ${isGeneratingAIResearch ? 'animate-pulse' : ''}`} />
+                                <span>{isGeneratingAIResearch ? 'Generating…' : 'Generate Report'}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={isGeneratingAIResearch || !overview}
+                                onClick={() => void generateAIResearch(true)}
+                                className={['rounded-xl px-3.5 py-2 text-xs', secondaryButtonClass].join(' ')}
+                              >
+                                <RefreshCw className={`h-3.5 w-3.5 ${isGeneratingAIResearch ? 'animate-spin' : ''}`} />
+                                <span>Refresh Report</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {aiResearchError ? (
+                        <div
+                          role="alert"
+                          className="rounded-2xl border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-xs text-rose-600 dark:text-rose-300"
                         >
-                          <RefreshCw className={`h-3.5 w-3.5 ${isGeneratingAIResearch ? 'animate-spin' : ''}`} /> Refresh
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                          {aiResearchError}
+                        </div>
+                      ) : null}
 
-                  {aiResearchError && (
-                    <div role="alert" className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">
-                      {aiResearchError}
+                      {aiReports.length > 1 ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={LABEL}>Previous Reports</span>
+                          {aiReports.map((report) => (
+                            <button
+                              key={report.id}
+                              type="button"
+                              onClick={() => setSelectedAIReportId(report.id)}
+                              className={[
+                                'rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all',
+                                selectedAIReport?.id === report.id
+                                  ? 'border-teal-500 bg-teal-500/10 text-teal-700 dark:text-teal-300'
+                                  : 'border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400',
+                              ].join(' ')}
+                            >
+                              {new Date(report.created_at).toLocaleString('en-IN', {
+                                dateStyle: 'medium',
+                                timeStyle: 'short',
+                              })}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {isAIReportsLoading && !selectedAIReport ? (
+                        <div className={`${CARD_CONTAINER} text-center text-xs text-slate-400`}>
+                          Loading saved research…
+                        </div>
+                      ) : null}
+
+                      {!isAIReportsLoading && !selectedAIReport && !isGeneratingAIResearch ? (
+                        <div className={`${CARD_CONTAINER} text-center`}>
+                          <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                            No saved AI report for {cleanSym} yet
+                          </p>
+                          <p className="mt-1 text-xs text-slate-400">
+                            Generate one to see recent news, analyst calls, and how the company is doing.
+                          </p>
+                        </div>
+                      ) : null}
+
+                      {isGeneratingAIResearch ? (
+                        <div aria-live="polite" className={`${CARD_CONTAINER} text-center text-xs text-teal-600 dark:text-teal-300`}>
+                          Reading the latest news and analyst data…
+                        </div>
+                      ) : null}
+
+                      {selectedAIReport ? <AIResearchReportView report={selectedAIReport} /> : null}
                     </div>
                   )}
-
-                  {aiReports.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="mr-1 text-xs font-bold text-slate-500">Previous reports</span>
-                      {aiReports.map((report) => (
-                        <button
-                          key={report.id}
-                          type="button"
-                          onClick={() => setSelectedAIReportId(report.id)}
-                          className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${selectedAIReport?.id === report.id ? 'border-purple-500 bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300' : 'border-slate-200 bg-white text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400'}`}
-                        >
-                          {new Date(report.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {isAIReportsLoading && !selectedAIReport && (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-                      Loading saved research…
-                    </div>
-                  )}
-
-                  {!isAIReportsLoading && !selectedAIReport && !isGeneratingAIResearch && (
-                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-700 dark:bg-slate-900">
-                      <p className="text-sm font-bold text-slate-800 dark:text-slate-100">No saved AI report for {cleanSym} yet</p>
-                      <p className="mt-1 text-xs text-slate-500">Generate one to see recent news, analyst calls and how the company is doing.</p>
-                    </div>
-                  )}
-
-                  {isGeneratingAIResearch && (
-                    <div aria-live="polite" className="rounded-2xl border border-purple-200 bg-white p-8 text-center text-sm text-purple-700 dark:border-purple-900 dark:bg-slate-900 dark:text-purple-300">
-                      Reading the latest news and analyst data…
-                    </div>
-                  )}
-
-                  {selectedAIReport && <AIResearchReportView report={selectedAIReport} />}
-                </div>
+                </>
               )}
             </div>
           )}
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ── VIEW 2: GLOBAL WATCHLIST MANAGER ────────────────────────────── */}
-      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {/* ── VIEW 3: WATCHLIST MANAGER ── */}
       {globalView === 'watchlist' && (
-        <div className="space-y-5">
-          {/* Watchlists Switcher Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className={CARD_CONTAINER}>
+          <div className="flex flex-col gap-4 border-b border-slate-100 pb-5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               {watchlists.map((wl) => (
                 <button
                   key={wl.id}
                   type="button"
                   onClick={() => setActiveWatchlistId(wl.id)}
-                  className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition flex items-center gap-2 ${
+                  className={[
+                    'inline-flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all',
                     activeWatchlist?.id === wl.id
-                      ? 'bg-teal-600 text-white shadow-xs'
-                      : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800'
-                  }`}
+                      ? 'bg-teal-500 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
+                  ].join(' ')}
                 >
                   <span>{wl.name}</span>
-                  <span className="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px]">
+                  <span
+                    className={[
+                      'rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none',
+                      activeWatchlist?.id === wl.id
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+                    ].join(' ')}
+                  >
                     {wl.items?.length || 0}
                   </span>
                 </button>
@@ -2272,39 +2300,43 @@ export default function ResearchPage() {
               <button
                 type="button"
                 onClick={() => setIsNewWatchlistOpen(true)}
-                className="inline-flex items-center gap-1 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-500 hover:border-teal-500 hover:text-teal-600 dark:hover:text-teal-400 transition"
+                className={['rounded-xl px-3 py-1.5 text-xs', secondaryButtonClass].join(' ')}
               >
-                <Plus className="h-3 w-3" />
+                <Plus className="h-3.5 w-3.5" />
                 <span>New List</span>
               </button>
             </div>
 
-            {activeWatchlist && !activeWatchlist.is_default && (
+            {activeWatchlist && !activeWatchlist.is_default ? (
               <button
                 type="button"
-                onClick={() => handleDeleteWatchlist(activeWatchlist.id)}
-                className="text-xs text-rose-500 hover:text-rose-600 font-semibold flex items-center gap-1 self-end sm:self-auto"
+                onClick={() => void handleDeleteWatchlist(activeWatchlist.id)}
+                className="inline-flex items-center gap-1.5 self-end rounded-xl border border-rose-200 px-3 py-1.5 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-500/20 dark:text-rose-400 dark:hover:bg-rose-500/10 sm:self-auto"
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Delete List</span>
               </button>
-            )}
+            ) : null}
           </div>
 
-          {/* Active Watchlist Items Table */}
-          {activeWatchlist && activeWatchlist.items && activeWatchlist.items.length > 0 ? (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/90 overflow-hidden shadow-xs">
-              <div className="overflow-x-auto">
+          <div className="pt-6">
+            {isWatchlistsLoading ? (
+              <div className="py-12 text-center">
+                <Icon name="refresh" className="mx-auto h-6 w-6 animate-spin text-teal-500" />
+                <div className="mt-3 text-sm font-semibold text-slate-900 dark:text-white">Loading watchlists…</div>
+              </div>
+            ) : activeWatchlist && activeWatchlist.items && activeWatchlist.items.length > 0 ? (
+              <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800">
                 <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 text-slate-400">
-                      <th className="py-3 px-4 font-semibold">Asset / Symbol</th>
-                      <th className="py-3 px-4 font-semibold text-right">LTP (₹)</th>
-                      <th className="py-3 px-4 font-semibold text-right">Day Change</th>
-                      <th className="py-3 px-4 font-semibold text-right">Target Price</th>
-                      <th className="py-3 px-4 font-semibold">Research Status</th>
-                      <th className="py-3 px-4 font-semibold">Notes</th>
-                      <th className="py-3 px-4 font-semibold text-right">Actions</th>
+                  <thead className="border-b border-slate-200 bg-slate-50 font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
+                    <tr>
+                      <th className="px-4 py-3.5">Asset / Symbol</th>
+                      <th className="px-4 py-3.5 text-right font-mono">LTP (₹)</th>
+                      <th className="px-4 py-3.5 text-right font-mono">Day Change</th>
+                      <th className="px-4 py-3.5 text-right font-mono">Target Price</th>
+                      <th className="px-4 py-3.5">Research Status</th>
+                      <th className="px-4 py-3.5">Notes</th>
+                      <th className="px-4 py-3.5 text-center">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -2315,53 +2347,50 @@ export default function ResearchPage() {
                       return (
                         <tr
                           key={item.id}
-                          className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition group cursor-pointer"
                           onClick={() => handleSelectSymbol(item.symbol)}
+                          className="cursor-pointer transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
                         >
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2.5">
-                              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-500/10 text-teal-600 font-black text-xs">
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-3">
+                              <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-teal-500/10 font-mono text-xs font-bold text-teal-600 dark:text-teal-400">
                                 {itemCleanSym.slice(0, 2)}
                               </div>
                               <div>
-                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
                                   <span>{item.name}</span>
-                                  <span className="rounded-sm bg-indigo-500/10 px-1 text-[9px] font-bold text-indigo-500">
+                                  <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
                                     {item.asset_type}
                                   </span>
                                 </div>
-                                <div className="text-[11px] text-teal-600 dark:text-teal-400 font-mono">
+                                <div className="font-mono text-[11px] text-teal-600 dark:text-teal-400">
                                   {itemCleanSym}
                                 </div>
                               </div>
                             </div>
                           </td>
 
-                          <td className="py-3 px-4 text-right font-mono font-bold text-slate-900 dark:text-white">
+                          <td className="px-4 py-3.5 text-right font-mono font-bold text-slate-900 dark:text-white">
                             {item.current_price ? formatINR(item.current_price) : '—'}
                           </td>
 
-                          <td className="py-3 px-4 text-right">
+                          <td className="px-4 py-3.5 text-right font-mono font-semibold">
                             {item.change !== null && item.change !== undefined ? (
-                              <span
-                                className={`font-mono font-bold ${
-                                  isItemPositive ? 'text-emerald-500' : 'text-rose-500'
-                                }`}
-                              >
-                                {isItemPositive ? '+' : ''}{formatSignedPct(item.change_percent || 0)}
+                              <span className={isItemPositive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}>
+                                {isItemPositive ? '+' : ''}
+                                {formatSignedPct(item.change_percent || 0)}
                               </span>
                             ) : (
                               '—'
                             )}
                           </td>
 
-                          <td className="py-3 px-4 text-right font-mono font-semibold text-slate-900 dark:text-white">
+                          <td className="px-4 py-3.5 text-right font-mono font-semibold text-slate-900 dark:text-white">
                             {item.target_price ? formatINR(Number(item.target_price)) : '—'}
                           </td>
 
-                          <td className="py-3 px-4" onClick={(e) => e.stopPropagation()}>
+                          <td className="px-4 py-3.5" onClick={(e) => e.stopPropagation()}>
                             {item.has_saved_thesis ? (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
                                 <Check className="h-3 w-3" />
                                 Thesis Saved
                               </span>
@@ -2369,7 +2398,7 @@ export default function ResearchPage() {
                               <button
                                 type="button"
                                 onClick={() => handleOpenCreateNote(item.symbol, item.name)}
-                                className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300"
+                                className="inline-flex items-center gap-1 rounded-xl bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
                               >
                                 <Plus className="h-3 w-3" />
                                 Add Thesis
@@ -2377,15 +2406,16 @@ export default function ResearchPage() {
                             )}
                           </td>
 
-                          <td className="py-3 px-4 text-slate-500 max-w-xs truncate">
+                          <td className="max-w-xs truncate px-4 py-3.5 text-slate-500 dark:text-slate-400">
                             {item.notes || '—'}
                           </td>
 
-                          <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                          <td className="px-4 py-3.5 text-center" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
-                              onClick={() => handleDeleteWatchlistItem(activeWatchlist.id, item.id)}
-                              className="rounded-lg p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
+                              onClick={() => void handleDeleteWatchlistItem(activeWatchlist.id, item.id)}
+                              className="rounded-lg p-1.5 text-rose-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
+                              title="Remove from watchlist"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -2396,46 +2426,49 @@ export default function ResearchPage() {
                   </tbody>
                 </table>
               </div>
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 p-12 text-center bg-white dark:bg-slate-900/50">
-              <Bookmark className="mx-auto h-8 w-8 text-slate-400 mb-2" />
-              <h4 className="font-bold text-sm text-slate-900 dark:text-white">No Assets in Watchlist</h4>
-              <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
-                Search and add stocks or ETFs from the Discover tab to keep track of target buy prices and thesis invalidation.
-              </p>
-              <button
-                type="button"
-                onClick={() => setGlobalView('discover')}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-500"
-              >
-                <Search className="h-3.5 w-3.5" />
-                <span>Discover Stocks & ETFs</span>
-              </button>
-            </div>
-          )}
+            ) : (
+              <div className="py-16 text-center">
+                <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400">
+                  <Bookmark className="h-6 w-6" />
+                </div>
+                <h3 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
+                  No Assets in Watchlist
+                </h3>
+                <p className="mx-auto mt-1 max-w-sm text-xs text-slate-400">
+                  Search and add stocks or ETFs from the Discover tab to track target buy prices and thesis notes.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setGlobalView('discover')}
+                  className={['mt-5', primaryButtonClass].join(' ')}
+                >
+                  <Search className="h-4 w-4" />
+                  <span>Discover Stocks &amp; ETFs</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ── VIEW 3: SAVED RESEARCH & THESES ─────────────────────────────── */}
-      {/* ═══════════════════════════════════════════════════════════════════ */}
+      {/* ── VIEW 4: SAVED RESEARCH & THESES ── */}
       {globalView === 'saved_research' && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
+        <div className={CARD_CONTAINER}>
+          <div className="flex flex-col gap-4 border-b border-slate-100 pb-5 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-1.5">
               {(['ALL', 'BULLISH', 'NEUTRAL', 'BEARISH'] as const).map((sent) => (
                 <button
                   key={sent}
                   type="button"
                   onClick={() => setSavedSentimentFilter(sent)}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                  className={[
+                    'rounded-xl px-3 py-1.5 text-xs font-semibold transition-all',
                     savedSentimentFilter === sent
-                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                  }`}
+                      ? 'bg-teal-500 text-white shadow-sm'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700',
+                  ].join(' ')}
                 >
-                  {sent === 'ALL' ? 'All Theses' : sent}
+                  {sent === 'ALL' ? `All Theses (${savedNotes.length})` : sent}
                 </button>
               ))}
             </div>
@@ -2443,383 +2476,334 @@ export default function ResearchPage() {
             <button
               type="button"
               onClick={() => handleOpenCreateNote()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 px-3.5 py-2 text-xs font-bold text-white shadow-xs self-start sm:self-auto"
+              className={['self-start rounded-xl px-3.5 py-2 text-xs sm:self-auto', primaryButtonClass].join(' ')}
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Write New Thesis</span>
             </button>
           </div>
 
-          {filteredSavedNotes.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 p-12 text-center bg-white dark:bg-slate-900/50">
-              <FileText className="mx-auto h-8 w-8 text-slate-400 mb-2" />
-              <h4 className="font-bold text-sm text-slate-900 dark:text-white">No Research Theses Found</h4>
-              <p className="mt-1 text-xs text-slate-500 max-w-sm mx-auto">
-                Capture your investment theses, fundamental growth drivers, and target price horizons.
-              </p>
-              <button
-                type="button"
-                onClick={() => handleOpenCreateNote()}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-500"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>Write Thesis</span>
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredSavedNotes.map((note) => {
-                const noteCleanSym = getCleanStockSymbol(note.symbol)
-                const isBull = note.rating === 'BULLISH'
-                const isBear = note.rating === 'BEARISH'
+          <div className="pt-6">
+            {filteredSavedNotes.length === 0 ? (
+              <div className="py-16 text-center">
+                <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-teal-500/10 text-teal-600 dark:text-teal-400">
+                  <FileText className="h-6 w-6" />
+                </div>
+                <h3 className="mt-3 text-base font-semibold text-slate-900 dark:text-white">
+                  No Research Theses Found
+                </h3>
+                <p className="mx-auto mt-1 max-w-sm text-xs text-slate-400">
+                  Capture your investment theses, fundamental growth drivers, and target price horizons.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCreateNote()}
+                  className={['mt-5', primaryButtonClass].join(' ')}
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Write Thesis</span>
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+                {filteredSavedNotes.map((note) => {
+                  const noteCleanSym = getCleanStockSymbol(note.symbol)
+                  const isBull = note.rating === 'BULLISH'
+                  const isBear = note.rating === 'BEARISH'
 
-                return (
-                  <div
-                    key={note.id}
-                    className="flex flex-col justify-between rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition"
-                  >
-                    <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-2">
+                  return (
+                    <article
+                      key={note.id}
+                      className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm transition-all hover:border-slate-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/90 dark:hover:border-slate-700"
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectSymbol(note.symbol)}
+                                className="font-mono text-sm font-bold text-teal-600 hover:underline dark:text-teal-400"
+                              >
+                                {noteCleanSym}
+                              </button>
+                              <span
+                                className={[
+                                  'rounded-full px-2.5 py-0.5 text-[10px] font-semibold',
+                                  isBull
+                                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                                    : isBear
+                                      ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                                      : 'bg-amber-500/10 text-amber-600 dark:text-amber-400',
+                                ].join(' ')}
+                              >
+                                {note.rating}
+                              </span>
+                            </div>
+                            <div className="mt-0.5 text-xs text-slate-400">{note.company_name}</div>
+                            <h4 className="mt-2 text-sm font-semibold text-slate-900 dark:text-white">
+                              {note.title}
+                            </h4>
+                          </div>
+
+                          <div className="flex items-center gap-1">
                             <button
                               type="button"
-                              onClick={() => handleSelectSymbol(note.symbol)}
-                              className="font-bold text-sm text-teal-600 dark:text-teal-400 hover:underline"
+                              onClick={() => handleOpenEditNote(note)}
+                              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                              title="Edit thesis"
                             >
-                              {noteCleanSym}
+                              <Edit3 className="h-3.5 w-3.5" />
                             </button>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                isBull
-                                  ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
-                                  : isBear
-                                  ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                              }`}
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteNote(note.id)}
+                              className="rounded-lg p-1.5 text-rose-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10"
+                              title="Delete thesis"
                             >
-                              {note.rating}
-                            </span>
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
                           </div>
-                          <div className="text-[11px] text-slate-500">{note.company_name}</div>
-                          <h4 className="mt-1 font-bold text-xs text-slate-800 dark:text-slate-200">
-                            {note.title}
-                          </h4>
                         </div>
 
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => handleOpenEditNote(note)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <Edit3 className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteNote(note.id)}
-                            className="rounded-lg p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-500/10"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                        <p className="mt-3 line-clamp-4 whitespace-pre-line text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                          {note.thesis}
+                        </p>
+                      </div>
+
+                      <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-3.5 text-xs text-slate-500 dark:border-slate-800">
+                        <div>
+                          {note.target_price ? (
+                            <span>
+                              Target:{' '}
+                              <strong className="font-mono text-slate-900 dark:text-white">
+                                {formatINR(Number(note.target_price))}
+                              </strong>
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">No target set</span>
+                          )}
                         </div>
+                        {note.horizon ? (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
+                            <Clock className="h-3 w-3" />
+                            {note.horizon}
+                          </span>
+                        ) : null}
                       </div>
-
-                      <p className="mt-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line line-clamp-4">
-                        {note.thesis}
-                      </p>
-                    </div>
-
-                    <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
-                      <div>
-                        {note.target_price && (
-                          <span>Target: <strong className="font-mono text-slate-900 dark:text-white">{formatINR(Number(note.target_price))}</strong></span>
-                        )}
-                      </div>
-                      {note.horizon && (
-                        <span className="flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {note.horizon}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ── MODAL 1: ADD TO WATCHLIST ───────────────────────────────────── */}
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {isAddToWatchlistOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Bookmark className="h-5 w-5 text-teal-500" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Add {cleanSym} to Watchlist
-                </h3>
+                    </article>
+                  )
+                })}
               </div>
-              <button
-                type="button"
-                onClick={() => setIsAddToWatchlistOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmAddToWatchlist} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Choose Watchlist
-                </label>
-                <select
-                  value={selectedWatchlistId || (watchlists[0]?.id ?? '')}
-                  onChange={(e) => setSelectedWatchlistId(Number(e.target.value))}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
-                >
-                  {watchlists.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name} ({w.items?.length || 0} items)
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Target Price (₹) (Optional)
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  placeholder="e.g. 3200"
-                  value={targetPriceInput}
-                  onChange={(e) => setTargetPriceInput(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Tracking Notes (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Buy on breakout above 50-DMA"
-                  value={watchlistNotesInput}
-                  onChange={(e) => setWatchlistNotesInput(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsAddToWatchlistOpen(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 px-5 py-2 text-xs font-bold text-white shadow-sm"
-                >
-                  Save to Watchlist
-                </button>
-              </div>
-            </form>
+            )}
           </div>
         </div>
       )}
 
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ── MODAL 2: CREATE NEW WATCHLIST ───────────────────────────────── */}
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {isNewWatchlistOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <Plus className="h-5 w-5 text-teal-500" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">New Watchlist</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsNewWatchlistOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateWatchlist} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Watchlist Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. High Growth Tech, Dividend Yielders..."
-                  value={newWatchlistName}
-                  onChange={(e) => setNewWatchlistName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Description (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="Brief note on list strategy"
-                  value={newWatchlistDesc}
-                  onChange={(e) => setNewWatchlistDesc(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsNewWatchlistOpen(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 px-5 py-2 text-xs font-bold text-white shadow-sm"
-                >
-                  Create List
-                </button>
-              </div>
-            </form>
+      {/* ── MODAL 1: ADD TO WATCHLIST ── */}
+      <BottomSheet
+        open={isAddToWatchlistOpen}
+        onClose={() => setIsAddToWatchlistOpen(false)}
+        title={`Add ${cleanSym} to Watchlist`}
+        subtitle="Track target buy levels and notes"
+        footer={
+          <div className="flex items-center justify-end gap-3">
+            <button type="button" onClick={() => setIsAddToWatchlistOpen(false)} className={secondaryButtonClass}>
+              Cancel
+            </button>
+            <button type="submit" form="add-watchlist-form" className={primaryButtonClass}>
+              Save to Watchlist
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form id="add-watchlist-form" onSubmit={handleConfirmAddToWatchlist} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Choose Watchlist
+            </span>
+            <select
+              value={selectedWatchlistId || (watchlists[0]?.id ?? '')}
+              onChange={(e) => setSelectedWatchlistId(Number(e.target.value))}
+              className={INPUT_CLASS}
+            >
+              {watchlists.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} ({w.items?.length || 0} items)
+                </option>
+              ))}
+            </select>
+          </label>
 
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {/* ── MODAL 3: CREATE / EDIT RESEARCH NOTE ─────────────────────────── */}
-      {/* ═══════════════════════════════════════════════════════════════════ */}
-      {isNoteModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-2xl">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <FileText className="h-5 w-5 text-teal-500" />
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  {editingNote ? 'Edit Research Thesis' : `Write Thesis for ${cleanSym || 'Asset'}`}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsNoteModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Target Price (₹) (Optional)
+            </span>
+            <input
+              type="number"
+              step="any"
+              placeholder="e.g. 3200"
+              value={targetPriceInput}
+              onChange={(e) => setTargetPriceInput(e.target.value)}
+              className={[INPUT_CLASS, 'font-mono'].join(' ')}
+            />
+          </label>
 
-            <form onSubmit={handleSubmitNote} className="mt-4 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Thesis Sentiment *
-                  </label>
-                  <select
-                    value={noteForm.rating}
-                    onChange={(e) => setNoteForm({ ...noteForm, rating: e.target.value as any })}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs font-bold text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
-                  >
-                    <option value="BULLISH">Bullish (Buy / Accumulate)</option>
-                    <option value="NEUTRAL">Neutral (Hold / Watch)</option>
-                    <option value="BEARISH">Bearish (Sell / Avoid)</option>
-                  </select>
-                </div>
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Tracking Notes (Optional)
+            </span>
+            <input
+              type="text"
+              placeholder="e.g. Buy on breakout above 50-DMA"
+              value={watchlistNotesInput}
+              onChange={(e) => setWatchlistNotesInput(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+        </form>
+      </BottomSheet>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Target Price (₹) (Optional)
-                  </label>
-                  <input
-                    type="number"
-                    step="any"
-                    placeholder="e.g. 3500"
-                    value={noteForm.target_price || ''}
-                    onChange={(e) => setNoteForm({ ...noteForm, target_price: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500 font-mono"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Thesis Title / Headline *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Expanding operating margins and rapid cloud deal momentum"
-                  value={noteForm.title}
-                  onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500 font-bold"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Investment Thesis & Key Drivers *
-                </label>
-                <textarea
-                  required
-                  rows={4}
-                  placeholder="Detail the rationale, growth catalysts, risk factors, moat, and exit conditions..."
-                  value={noteForm.thesis}
-                  onChange={(e) => setNoteForm({ ...noteForm, thesis: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500 resize-none leading-relaxed"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Investment Horizon
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. 6-12 Months, 3-5 Years, Short Term Swing"
-                  value={noteForm.horizon || ''}
-                  onChange={(e) => setNoteForm({ ...noteForm, horizon: e.target.value })}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 px-3 py-2 text-xs text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-teal-500"
-                />
-              </div>
-
-              <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsNoteModalOpen(false)}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 px-5 py-2 text-xs font-bold text-white shadow-sm"
-                >
-                  {editingNote ? 'Update Thesis' : 'Save Thesis'}
-                </button>
-              </div>
-            </form>
+      {/* ── MODAL 2: NEW WATCHLIST ── */}
+      <BottomSheet
+        open={isNewWatchlistOpen}
+        onClose={() => setIsNewWatchlistOpen(false)}
+        title="New Watchlist"
+        subtitle="Organize stocks and ETFs by strategy"
+        footer={
+          <div className="flex items-center justify-end gap-3">
+            <button type="button" onClick={() => setIsNewWatchlistOpen(false)} className={secondaryButtonClass}>
+              Cancel
+            </button>
+            <button type="submit" form="new-watchlist-form" className={primaryButtonClass}>
+              Create List
+            </button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <form id="new-watchlist-form" onSubmit={handleCreateWatchlist} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Watchlist Name *
+            </span>
+            <input
+              type="text"
+              required
+              placeholder="e.g. High Growth Tech, Dividend Yielders..."
+              value={newWatchlistName}
+              onChange={(e) => setNewWatchlistName(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Description (Optional)
+            </span>
+            <input
+              type="text"
+              placeholder="Brief note on list strategy"
+              value={newWatchlistDesc}
+              onChange={(e) => setNewWatchlistDesc(e.target.value)}
+              className={INPUT_CLASS}
+            />
+          </label>
+        </form>
+      </BottomSheet>
+
+      {/* ── MODAL 3: WRITE / EDIT RESEARCH THESIS ── */}
+      <BottomSheet
+        open={isNoteModalOpen}
+        onClose={() => setIsNoteModalOpen(false)}
+        title={editingNote ? 'Edit Research Thesis' : `Write Thesis for ${cleanSym || 'Asset'}`}
+        subtitle="Capture conviction, target price, and holding horizon"
+        footer={
+          <div className="flex items-center justify-end gap-3">
+            <button type="button" onClick={() => setIsNoteModalOpen(false)} className={secondaryButtonClass}>
+              Cancel
+            </button>
+            <button type="submit" form="research-note-form" className={primaryButtonClass}>
+              {editingNote ? 'Update Thesis' : 'Save Thesis'}
+            </button>
+          </div>
+        }
+      >
+        <form id="research-note-form" onSubmit={handleSubmitNote} className="space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Thesis Sentiment *
+              </span>
+              <select
+                value={noteForm.rating}
+                onChange={(e) =>
+                  setNoteForm({ ...noteForm, rating: e.target.value as SavedResearchNotePayload['rating'] })
+                }
+                className={[INPUT_CLASS, 'font-semibold'].join(' ')}
+              >
+                <option value="BULLISH">Bullish (Buy / Accumulate)</option>
+                <option value="NEUTRAL">Neutral (Hold / Watch)</option>
+                <option value="BEARISH">Bearish (Sell / Avoid)</option>
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Target Price (₹) (Optional)
+              </span>
+              <input
+                type="number"
+                step="any"
+                placeholder="e.g. 3500"
+                value={noteForm.target_price || ''}
+                onChange={(e) => setNoteForm({ ...noteForm, target_price: e.target.value })}
+                className={[INPUT_CLASS, 'font-mono'].join(' ')}
+              />
+            </label>
+          </div>
+
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Thesis Title / Headline *
+            </span>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Expanding operating margins and rapid cloud deal momentum"
+              value={noteForm.title}
+              onChange={(e) => setNoteForm({ ...noteForm, title: e.target.value })}
+              className={[INPUT_CLASS, 'font-semibold'].join(' ')}
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Investment Thesis &amp; Key Drivers *
+            </span>
+            <textarea
+              required
+              rows={4}
+              placeholder="Detail the rationale, growth catalysts, risk factors, moat, and exit conditions..."
+              value={noteForm.thesis}
+              onChange={(e) => setNoteForm({ ...noteForm, thesis: e.target.value })}
+              className={INPUT_CLASS}
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Investment Horizon
+            </span>
+            <input
+              type="text"
+              placeholder="e.g. 6-12 Months, 3-5 Years, Short Term Swing"
+              value={noteForm.horizon || ''}
+              onChange={(e) => setNoteForm({ ...noteForm, horizon: e.target.value })}
+              className={INPUT_CLASS}
+            />
+          </label>
+        </form>
+      </BottomSheet>
     </div>
   )
 }

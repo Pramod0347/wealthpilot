@@ -64,6 +64,18 @@ def _latest_price_for_symbol(exchange_symbol: str) -> Decimal:
     yf = _load_yfinance()
     ticker = yf.Ticker(exchange_symbol)
 
+    # Prefer the latest daily close used by the portfolio charts. Yahoo can
+    # return an older final 1-minute candle after the market session ends.
+    history = ticker.history(period="5d", interval="1d", auto_adjust=False)
+    if history is not None and not history.empty:
+        for column in ("Close", "Adj Close"):
+            if column in history.columns:
+                closes = history[column].dropna()
+                if not closes.empty:
+                    last_value = _to_decimal(closes.iloc[-1])
+                    if last_value is not None and last_value > 0:
+                        return last_value
+
     intraday_history = ticker.history(period="1d", interval="1m", auto_adjust=False)
     if intraday_history is not None and not intraday_history.empty and "Close" in intraday_history.columns:
         intraday_closes = intraday_history["Close"].dropna()
@@ -83,14 +95,6 @@ def _latest_price_for_symbol(exchange_symbol: str) -> Decimal:
                 last_price = _to_decimal(fast_info.get("lastPrice"))
         if last_price is not None and last_price > 0:
             return last_price
-
-    history = ticker.history(period="5d", interval="1d", auto_adjust=False)
-    if history is not None and not history.empty:
-        for column in ("Close", "Adj Close"):
-            if column in history.columns:
-                last_value = _to_decimal(history[column].dropna().iloc[-1])
-                if last_value is not None and last_value > 0:
-                    return last_value
 
     raise MarketPriceUnavailableError(f"Price unavailable for {exchange_symbol}")
 

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   checkAuth,
   getAnalyticsSummary,
@@ -25,8 +25,13 @@ import {
   getFinancialGoalsSummary,
   getFixedSavingsAccounts,
   getFixedSavingsSummary,
+  getMarriagePlan,
+  getInsurancePolicies,
+  getInsurancePolicySummary,
+  getInsurancePolicyDetail,
   getHoldings,
   getHoldingsAnalytics,
+  refreshHoldingPrices,
   getInvestmentHoldingsReport,
   getInvestmentTransactions,
   getMarketOverview,
@@ -40,6 +45,7 @@ import {
   getFriendLoansSummary,
   searchResearchSymbols,
   getResearchHomeData,
+  getResearchIPOs,
   getMarketNewsFeed,
   getCompanyResearchBundle,
   getAIResearchReports,
@@ -53,7 +59,7 @@ import {
   getSavedResearchNotes,
 } from '../lib/api'
 import { queryKeys } from './queryKeys'
-import type { CreditCardBill, PortfolioRange } from '../lib/api'
+import type { CreditCardBill, IPOBoard, PortfolioRange } from '../lib/api'
 
 export function useAuthMeQuery(enabled = true) {
   return useQuery({
@@ -78,6 +84,34 @@ export function useMarketOverviewQuery() {
     queryKey: queryKeys.marketOverview,
     queryFn: ({ signal }) => getMarketOverview(signal),
     refetchInterval: 60 * 1000,
+  })
+}
+
+const LIVE_PRICE_INTERVAL_MS = 15 * 1000
+const IDLE_PRICE_INTERVAL_MS = 60 * 1000
+
+/**
+ * Keeps holding prices current while a page showing them is visible: every 15
+ * seconds when a relevant market is open, otherwise a once-a-minute check.
+ */
+export function useLiveHoldingPrices() {
+  const queryClient = useQueryClient()
+  return useQuery({
+    queryKey: queryKeys.livePrices,
+    queryFn: async () => {
+      const result = await refreshHoldingPrices(true)
+      if (result.updated_count > 0 || result.market_open) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.holdings })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.dashboardSummary })
+      }
+      return result
+    },
+    staleTime: 0,
+    retry: false,
+    refetchInterval: (query) =>
+      query.state.data?.market_open ? LIVE_PRICE_INTERVAL_MS : IDLE_PRICE_INTERVAL_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: 'always',
   })
 }
 
@@ -142,6 +176,35 @@ export function useFixedSavingsSummaryQuery() {
   return useQuery({
     queryKey: queryKeys.fixedSavingsSummary,
     queryFn: ({ signal }) => getFixedSavingsSummary(signal),
+  })
+}
+
+export function useMarriagePlanQuery() {
+  return useQuery({
+    queryKey: queryKeys.marriagePlan,
+    queryFn: ({ signal }) => getMarriagePlan(signal),
+  })
+}
+
+export function useInsurancePoliciesQuery() {
+  return useQuery({
+    queryKey: queryKeys.insurancePolicies,
+    queryFn: ({ signal }) => getInsurancePolicies(signal),
+  })
+}
+
+export function useInsurancePolicySummaryQuery() {
+  return useQuery({
+    queryKey: queryKeys.insurancePoliciesSummary,
+    queryFn: ({ signal }) => getInsurancePolicySummary(signal),
+  })
+}
+
+export function useInsurancePolicyDetailQuery(policyId: number | null) {
+  return useQuery({
+    queryKey: policyId ? queryKeys.insurancePolicyDetail(policyId) : ['insurancePolicies', 'detail', 'none'],
+    queryFn: ({ signal }) => getInsurancePolicyDetail(policyId as number, signal),
+    enabled: policyId !== null,
   })
 }
 
@@ -352,6 +415,18 @@ export function useResearchHomeQuery(enabled = true) {
   return useQuery({
     queryKey: queryKeys.researchHome,
     queryFn: ({ signal }) => getResearchHomeData(signal),
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: 5 * 60 * 1000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    enabled,
+  })
+}
+
+export function useResearchIPOsQuery(board: IPOBoard, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.researchIPOs(board),
+    queryFn: ({ signal }) => getResearchIPOs(board, signal),
     staleTime: 5 * 60 * 1000,
     refetchInterval: 5 * 60 * 1000,
     refetchIntervalInBackground: false,

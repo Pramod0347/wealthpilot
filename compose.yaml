@@ -5,6 +5,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-wealthpilot_db}
       POSTGRES_USER: ${POSTGRES_USER:-wealthpilot_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-wealthpilot_dev_password}
+    ports:
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data_v18:/var/lib/postgresql
     healthcheck:

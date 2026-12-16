@@ -5,7 +5,6 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.models.holding import Holding
 from app.schemas.holding import (
-    BulkPriceRefreshFailure,
     BulkPriceRefreshResponse,
     HoldingsAnalyticsResponse,
     HoldingCreate,
@@ -15,7 +14,7 @@ from app.schemas.holding import (
 from app.schemas.research import CompanyTechnicals
 from app.services.holdings_analytics_service import build_holdings_analytics
 from app.services.holdings_service import (
-    KNOWN_AUTO_TICKERS,
+    apply_known_ticker,
     mark_holding_priced_manually,
     mark_holding_refreshed,
     normalize_holding_location_fields,
@@ -25,6 +24,7 @@ from app.services.holdings_service import (
 )
 from app.services.portfolio_snapshot_service import upsert_today_snapshot
 from app.services.market_price_service import fetch_latest_market_price, MarketPriceUnavailableError
+from app.services.price_refresh_service import refresh_holding_prices
 from app.services.price_history_service import (
     fetch_price_history,
     fetch_mf_nav_history,
@@ -33,7 +33,7 @@ from app.services.price_history_service import (
 )
 from app.services.research_service import get_company_technicals
 from app.models.investment_transaction import InvestmentTransaction
-from app.services.investment_transactions_service import recalculate_holding
+from app.services.investment_transactions_service import adjust_average_buy_price, recalculate_holding
 
 router = APIRouter(prefix="/holdings", tags=["holdings"])
 
@@ -41,15 +41,7 @@ router = APIRouter(prefix="/holdings", tags=["holdings"])
 @router.get("", response_model=list[HoldingRead])
 def list_holdings(db: Session = Depends(get_db)) -> list[HoldingRead]:
     holdings = db.scalars(select(Holding).order_by(Holding.created_at.desc())).all()
-    changed = False
-    for holding in holdings:
-        clean_sym = (holding.symbol or "").strip().upper()
-        if clean_sym in KNOWN_AUTO_TICKERS and (holding.price_source == "manual" or not holding.exchange_symbol):
-            holding.exchange_symbol = KNOWN_AUTO_TICKERS[clean_sym]
-            holding.price_source = "mfapi" if holding.asset_type == "mutual_fund" else "yfinance"
-            normalize_holding_location_fields(holding)
-            changed = True
-    if changed:
+    if any([apply_known_ticker(holding) for holding in holdings]):
         db.commit()
     return [serialize_holding(holding) for holding in holdings]
 
@@ -171,28 +163,39 @@ def update_holding(holding_id: int, payload: HoldingUpdate, db: Session = Depend
 
     updates = payload.model_dump(exclude_unset=True)
     requested_price_source = updates.pop("price_source", None)
+    requested_avg_buy_price = updates.pop("avg_buy_price", None)
 
-    for field, value in updates.items():
-        setattr(holding, field, value)
+    try:
+        if requested_avg_buy_price is not None:
+            adjust_average_buy_price(db, holding, requested_avg_buy_price)
 
-    normalize_holding_location_fields(holding)
-    if requested_price_source == "manual" or ("current_price" in updates and requested_price_source is None):
-        mark_holding_priced_manually(holding)
-    elif requested_price_source in ("yfinance", "mfapi", "auto"):
-        exchange_symbol = resolve_refresh_symbol(holding)
-        latest_price = fetch_latest_market_price(exchange_symbol)
-        if latest_price is None or latest_price <= 0:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"No valid market price returned for {exchange_symbol}.",
+        for field, value in updates.items():
+            setattr(holding, field, value)
+
+        normalize_holding_location_fields(holding)
+        if requested_avg_buy_price is not None:
+            recalculate_holding(db, holding)
+        if requested_price_source == "manual" or ("current_price" in updates and requested_price_source is None):
+            mark_holding_priced_manually(holding)
+        elif requested_price_source in ("yfinance", "mfapi", "auto"):
+            exchange_symbol = resolve_refresh_symbol(holding)
+            latest_price = fetch_latest_market_price(exchange_symbol)
+            if latest_price is None or latest_price <= 0:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"No valid market price returned for {exchange_symbol}.",
+                )
+            holding.current_price = latest_price
+            mark_holding_refreshed(
+                holding,
+                source=requested_price_source if requested_price_source != "auto" else None,
             )
-        holding.current_price = latest_price
-        mark_holding_refreshed(
-            holding,
-            source=requested_price_source if requested_price_source != "auto" else None,
-        )
 
-    db.commit()
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
     db.refresh(holding)
     try:
         upsert_today_snapshot(db)
@@ -221,12 +224,7 @@ def refresh_price(holding_id: int, db: Session = Depends(get_db)) -> HoldingRead
     if holding is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Holding not found")
 
-    clean_sym = (holding.symbol or "").strip().upper()
-    if clean_sym in KNOWN_AUTO_TICKERS and (holding.price_source == "manual" or not holding.exchange_symbol):
-        holding.exchange_symbol = KNOWN_AUTO_TICKERS[clean_sym]
-        holding.price_source = "mfapi" if holding.asset_type == "mutual_fund" else "yfinance"
-        normalize_holding_location_fields(holding)
-
+    apply_known_ticker(holding)
     exchange_symbol = resolve_refresh_symbol(holding)
     try:
         latest_price = fetch_latest_market_price(exchange_symbol)
@@ -249,46 +247,8 @@ def refresh_price(holding_id: int, db: Session = Depends(get_db)) -> HoldingRead
 
 
 @router.post("/refresh-prices", response_model=BulkPriceRefreshResponse)
-def refresh_prices(db: Session = Depends(get_db)) -> BulkPriceRefreshResponse:
-    # Exited positions are valued from their ledger, not live prices, so skip them.
-    holdings = db.scalars(
-        select(Holding).where(Holding.quantity > 0).order_by(Holding.created_at.desc())
-    ).all()
-    updated_count = 0
-    failures: list[BulkPriceRefreshFailure] = []
-
-    for holding in holdings:
-        clean_sym = (holding.symbol or "").strip().upper()
-        if clean_sym in KNOWN_AUTO_TICKERS and (holding.price_source == "manual" or not holding.exchange_symbol):
-            holding.exchange_symbol = KNOWN_AUTO_TICKERS[clean_sym]
-            holding.price_source = "mfapi" if holding.asset_type == "mutual_fund" else "yfinance"
-            normalize_holding_location_fields(holding)
-
-        exchange_symbol = resolve_refresh_symbol(holding)
-        try:
-            latest_price = fetch_latest_market_price(exchange_symbol)
-        except Exception as exc:
-            failures.append(
-                BulkPriceRefreshFailure(
-                    holding_id=holding.id,
-                    symbol=holding.symbol,
-                    reason=str(getattr(exc, "detail", exc)),
-                )
-            )
-            continue
-
-        holding.current_price = latest_price
-        mark_holding_refreshed(holding)
-        updated_count += 1
-
-    db.commit()
-    try:
-        upsert_today_snapshot(db)
-    except Exception:
-        pass
-
-    return BulkPriceRefreshResponse(
-        updated_count=updated_count,
-        failed_count=len(failures),
-        failures=failures,
-    )
+def refresh_prices(
+    live: bool = Query(default=False, description="Cheap poll: skip prices that cannot have changed"),
+    db: Session = Depends(get_db),
+) -> BulkPriceRefreshResponse:
+    return refresh_holding_prices(db, live_only=live)

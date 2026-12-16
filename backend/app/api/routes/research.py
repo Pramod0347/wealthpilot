@@ -15,6 +15,9 @@ from app.schemas.research import (
     CompanyTechnicals,
     CompanyValuationScenarios,
     MarketNewsFeed,
+    IPOListingsResponse,
+    IPORiskAnalysis,
+    IPORiskAnalysisRequest,
     ResearchHomeData,
     ResearchSearchResult,
     ResearchWatchlistCreate,
@@ -56,9 +59,37 @@ from app.services.ai_research_service import (
     list_reports,
 )
 from app.services.market_news_service import get_market_news_feed
+from app.services.ipo_service import (
+    IPOAIProviderFailure,
+    IPOAIUnavailable,
+    IPODataSourceError,
+    analyze_ipo_risk,
+    get_ipo_listings,
+)
 from app.services.price_history_service import PriceHistoryError, fetch_price_history
 
 router = APIRouter(prefix="/research", tags=["research"])
+
+
+@router.get("/ipos", response_model=IPOListingsResponse)
+def get_ipos(
+    board: str = Query(default="mainboard", pattern="^(mainboard|sme)$"),
+    refresh: bool = Query(default=False, description="Fetch a fresh public IPO snapshot"),
+) -> IPOListingsResponse:
+    try:
+        return IPOListingsResponse.model_validate(get_ipo_listings(board, refresh=refresh))
+    except IPODataSourceError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
+
+
+@router.post("/ipos/analyze", response_model=IPORiskAnalysis)
+def analyze_ipo(payload: IPORiskAnalysisRequest) -> IPORiskAnalysis:
+    try:
+        return analyze_ipo_risk(payload)
+    except IPOAIUnavailable as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    except IPOAIProviderFailure as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
 
 @router.post("/asset/{symbol}/ai-reports", response_model=AIResearchReportRead)

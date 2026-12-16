@@ -13,6 +13,7 @@ from app.models.financial_goal import FinancialGoal
 from app.models.fixed_savings_account import FixedSavingsAccount
 from app.models.holding import Holding
 from app.models.home_contribution import HomeContribution
+from app.models.marriage_plan import MarriageBudgetItem
 from app.schemas.financial_goal import FinancialGoalRead, FinancialGoalSummary
 from app.services.holdings_service import serialize_holding
 
@@ -293,9 +294,15 @@ def serialize_financial_goal(
     db: Session,
     goal: FinancialGoal,
     average_monthly_net_savings: Decimal | None = None,
+    marriage_link: MarriageBudgetItem | None = None,
+    resolve_marriage_link: bool = True,
 ) -> FinancialGoalRead:
     metrics = compute_goal_metrics(db, goal, average_monthly_net_savings=average_monthly_net_savings)
     contrib_amount, contrib_count = _sum_home_contributions_for_goal(db, goal)
+    if marriage_link is None and resolve_marriage_link:
+        marriage_link = db.scalar(
+            select(MarriageBudgetItem).where(MarriageBudgetItem.linked_goal_id == goal.id).limit(1)
+        )
     return FinancialGoalRead(
         id=goal.id,
         name=goal.name,
@@ -334,6 +341,10 @@ def serialize_financial_goal(
         variance_pct=metrics.variance_pct,
         home_contributions_total=contrib_amount,
         linked_contributions_count=contrib_count,
+        marriage_budget_item_id=marriage_link.id if marriage_link else None,
+        marriage_budget_item_title=marriage_link.title if marriage_link else None,
+        marriage_budget_category=marriage_link.category if marriage_link else None,
+        marriage_plan_name=marriage_link.marriage_plan.name if marriage_link and marriage_link.marriage_plan else None,
         created_at=goal.created_at,
         updated_at=goal.updated_at,
     )
@@ -352,7 +363,25 @@ def list_financial_goals(db: Session, active_only: bool | None = None) -> list[F
 
     average_monthly_net_savings = _average_monthly_net_savings(db)
     goals = db.scalars(query).all()
-    return [serialize_financial_goal(db, goal, average_monthly_net_savings=average_monthly_net_savings) for goal in goals]
+    goal_ids = [goal.id for goal in goals]
+    marriage_links_by_goal: dict[int, MarriageBudgetItem] = {}
+    if goal_ids:
+        linked_items = db.scalars(
+            select(MarriageBudgetItem).where(MarriageBudgetItem.linked_goal_id.in_(goal_ids))
+        ).all()
+        for item in linked_items:
+            if item.linked_goal_id is not None and item.linked_goal_id not in marriage_links_by_goal:
+                marriage_links_by_goal[item.linked_goal_id] = item
+    return [
+        serialize_financial_goal(
+            db,
+            goal,
+            average_monthly_net_savings=average_monthly_net_savings,
+            marriage_link=marriage_links_by_goal.get(goal.id),
+            resolve_marriage_link=False,
+        )
+        for goal in goals
+    ]
 
 
 def build_financial_goals_summary(db: Session, goals: list[FinancialGoalRead] | None = None) -> FinancialGoalSummary:

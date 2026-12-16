@@ -18,9 +18,13 @@ FastAPI backend for the WealthPilot MVP.
 
 ```bash
 cd backend
-python3 -m venv .venv
+python3.14 -m venv .venv
 source .venv/bin/activate
+python --version
 ```
+
+Use Python 3.11 or newer. On this Mac, use `python3.14` explicitly; `python3`
+may refer to the older system Python 3.9.
 
 2. Install dependencies.
 
@@ -34,12 +38,12 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-4. Update `DATABASE_URL` in `.env` to point to your local PostgreSQL database.
+4. Start the Docker database and update `DATABASE_URL` in `.env` to point to it.
 
 Default format:
 
 ```bash
-DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/wealthpilot
+DATABASE_URL=postgresql+psycopg://wealthpilot_user:wealthpilot_dev_password@127.0.0.1:5433/wealthpilot_db
 ```
 
 ## Run migrations

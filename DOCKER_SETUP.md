@@ -18,10 +18,11 @@ backend (FastAPI + Alembic) ---> db (PostgreSQL)
                                   +-- named volume: postgres_data_v18
 ```
 
-Compose creates a private network for the services. Only the frontend is
-published to the host, bound to `127.0.0.1:5173`. The backend listens on port
-8000 inside the Compose network, and PostgreSQL listens on port 5432 inside
-that network; neither port is published on the host.
+Compose creates a private network for the services. The frontend is published
+on `127.0.0.1:5173`; PostgreSQL is available to host development tools at
+`127.0.0.1:5433`, mapped to container port 5432. The database's normal
+container port remains available to other Compose services. The backend port
+8000 is not published.
 
 The backend connects to the database using the service name `db`, not
 `localhost`. On first startup, it waits for PostgreSQL's health check, runs
@@ -31,22 +32,95 @@ and API.
 
 ## Local database copied into Docker
 
-The local database configured in `backend/.env` was copied into the Compose
-PostgreSQL service. The source database was only read; it was not changed. The
-data was streamed directly into PostgreSQL, without creating a dump file in
-the repository.
+The Docker database is the single local development database. Host PostgreSQL
+databases are no longer used by the application for local development.
 
-The Docker database uses PostgreSQL 18, matching the local server's major
-version. Its persistent volume is `postgres_data_v18`. The copy was verified
-by comparing all 23 public tables, their row counts, and the Alembic migration
-version. The app's holdings endpoint then returned 15 records from Docker.
-A private custom-format snapshot is also saved at
-`db-backups/wealthpilot_docker_2026-11-30.dump`; Git ignores this directory.
+The Docker database uses PostgreSQL 18 and its persistent volume is
+`postgres_data_v18`. A private custom-format snapshot can be saved under
+`db-backups/`; Git ignores this directory.
 
 The app smoke test also found a pre-existing schema mismatch: `/api/goals`
 queries `cashflow_entries`, which is absent from the source database. The copy
 preserves the source schema, so that endpoint can still fail until the schema
 issue is fixed separately.
+
+## Develop locally using only the Docker database
+
+For code changes with instant frontend refresh and backend reload, run only
+PostgreSQL in Docker and run Vite and FastAPI on your Mac. This uses the
+copied Docker database, not your local PostgreSQL. The host port is `5433`
+specifically to avoid the usual local PostgreSQL port `5432`.
+
+### Start just the database
+
+From the repository root:
+
+```bash
+docker compose up -d --wait db
+docker compose ps db
+```
+
+Do **not** run `docker compose up` without the `db` service name for this
+workflow; that starts the containerized backend and frontend too.
+
+### Start the backend with the Docker database
+
+The local Python virtual environment was removed after containerizing the app,
+so create it and install backend dependencies once. This codebase needs Python
+3.11 or newer; on this Mac, use the installed `python3.14` explicitly rather
+than `python3` (which may still point to Python 3.9):
+
+```bash
+cd backend
+python3.14 -m venv .venv
+source .venv/bin/activate
+python --version
+pip install -r requirements.txt
+```
+
+In this backend terminal, point the app to the Docker database and start the
+API in reload mode:
+
+```bash
+export DATABASE_URL="postgresql+psycopg://wealthpilot_user:wealthpilot_dev_password@127.0.0.1:5433/wealthpilot_db"
+export APP_ENV=development
+export DEV_AUTH_BYPASS=true
+alembic upgrade head
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+The URL above uses the Compose defaults. If you changed `POSTGRES_DB`,
+`POSTGRES_USER`, or `POSTGRES_PASSWORD` in the root `.env`, use those matching
+values in `DATABASE_URL`. Keep this terminal open while developing. The
+backend loads other local settings, such as `GEMINI_API_KEY`, from
+`backend/.env`; the exported database URL takes precedence over that file.
+
+### Start the frontend with Vite
+
+In a second terminal:
+
+```bash
+cd frontend
+npm ci
+VITE_API_BASE_URL=http://localhost:8000 npm run dev -- --host 127.0.0.1
+```
+
+`npm ci` is needed once after local `node_modules` has been removed. Open
+[http://localhost:5173](http://localhost:5173). Vite applies frontend edits
+immediately, and Uvicorn reloads the backend when Python files change.
+
+### Stop development
+
+Press `Ctrl+C` in both the frontend and backend terminals. Then stop only the
+database container:
+
+```bash
+docker compose stop db
+```
+
+The Docker database volume persists. To use the fully containerized frontend
+and backend later, stop the local development servers first, then run
+`docker compose up -d --build`. No host PostgreSQL database is required.
 
 ## Start the app when you need it
 

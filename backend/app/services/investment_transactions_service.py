@@ -47,6 +47,50 @@ def recalculate_holding(db: Session, holding: Holding) -> Holding:
     return holding
 
 
+def adjust_average_buy_price(db: Session, holding: Holding, target_price: Decimal) -> None:
+    """Adjust buy prices in the currently open position so its ledger average matches the target."""
+    if Decimal(holding.quantity) <= ZERO:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Average buy price can only be changed for an open position.",
+        )
+
+    rows = db.scalars(
+        select(InvestmentTransaction)
+        .where(InvestmentTransaction.investment_id == holding.id)
+        .order_by(InvestmentTransaction.transaction_date, InvestmentTransaction.id)
+    ).all()
+    quantity = ZERO
+    open_buys: list[InvestmentTransaction] = []
+    for row in rows:
+        trade_quantity = Decimal(row.quantity)
+        if row.transaction_type == "BUY":
+            if quantity == ZERO:
+                open_buys = []
+            open_buys.append(row)
+            quantity += trade_quantity
+        else:
+            quantity -= trade_quantity
+            if quantity == ZERO:
+                open_buys = []
+
+    if quantity != Decimal(holding.quantity) or not open_buys:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Average buy price cannot be changed because this position has no valid open buy ledger.",
+        )
+
+    current_price = Decimal(holding.avg_buy_price)
+    if current_price == ZERO:
+        for row in open_buys:
+            row.price_per_unit = target_price
+        return
+
+    factor = target_price / current_price
+    for row in open_buys:
+        row.price_per_unit = Decimal(row.price_per_unit) * factor
+
+
 def realized_pnl_by_transaction(db: Session, investment_ids: Iterable[int]) -> dict[int, Decimal]:
     """Replay each investment ledger once and book realized P&L against every SELL."""
     ids = sorted({investment_id for investment_id in investment_ids})

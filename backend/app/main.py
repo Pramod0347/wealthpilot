@@ -18,7 +18,9 @@ from app.api.routes.goals import router as goals_router
 from app.api.routes.holdings import router as holdings_router
 from app.api.routes.home_contributions import router as home_contributions_router
 from app.api.routes.insights import router as insights_router
+from app.api.routes.insurance_policies import router as insurance_policies_router
 from app.api.routes.investment_transactions import router as investment_transactions_router
+from app.api.routes.marriage_plan import router as marriage_plan_router
 from app.api.routes.portfolio import router as portfolio_router
 from app.api.routes.market import router as market_router
 from app.api.routes.reports import router as reports_router
@@ -93,6 +95,8 @@ app.include_router(market_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(reports_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(research_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(insights_router, prefix="/api", dependencies=_PROTECTED)
+app.include_router(insurance_policies_router, prefix="/api", dependencies=_PROTECTED)
+app.include_router(marriage_plan_router, prefix="/api", dependencies=_PROTECTED)
 app.include_router(tax_router, prefix="/api", dependencies=_PROTECTED)
 
 
@@ -110,7 +114,7 @@ def auto_migrate_holdings():
             holdings = db.query(Holding).all()
             for h in holdings:
                 sym = (h.symbol or "").strip().upper()
-                if sym in KNOWN_AUTO_TICKERS:
+                if sym in KNOWN_AUTO_TICKERS and h.price_source != "manual":
                     h.exchange_symbol = KNOWN_AUTO_TICKERS[sym]
                     h.price_source = "mfapi" if h.asset_type == "mutual_fund" else "yfinance"
                     normalize_holding_location_fields(h)

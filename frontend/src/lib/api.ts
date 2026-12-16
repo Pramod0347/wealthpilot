@@ -234,6 +234,196 @@ export type FixedSavingsAccountPayload = {
   notes: string | null
 }
 
+export type MarriagePlanStatus = 'planning' | 'confirmed' | 'completed' | 'cancelled'
+export type MarriageBudgetCategory =
+  | 'venue'
+  | 'catering'
+  | 'gold_jewelry'
+  | 'outfits'
+  | 'photography'
+  | 'decor'
+  | 'entertainment'
+  | 'gifts_favors'
+  | 'travel_stay'
+  | 'honeymoon'
+  | 'rituals'
+  | 'other'
+export type MarriageBudgetStatus = 'planned' | 'booked' | 'partial' | 'paid'
+
+export type MarriageBudgetItem = {
+  id: number
+  marriage_plan_id: number
+  category: MarriageBudgetCategory
+  title: string
+  allocated_amount: string | number
+  spent_amount: string | number
+  status: MarriageBudgetStatus
+  linked_goal_id: number | null
+  notes: string | null
+  budget_share_pct: string | number
+  remaining_amount: string | number
+  linked_goal_name: string | null
+  linked_goal_target_amount: string | number | null
+  linked_goal_current_amount: string | number | null
+  created_at: string
+  updated_at: string
+}
+
+export type MarriageBudgetItemPayload = {
+  category: MarriageBudgetCategory
+  title: string
+  allocated_amount: string
+  spent_amount: string
+  status: MarriageBudgetStatus
+  linked_goal_id: number | null
+  notes: string | null
+  create_financial_goal?: boolean
+  goal_priority?: 'low' | 'medium' | 'high'
+}
+
+export type MarriagePlan = {
+  id: number
+  name: string
+  wedding_date: string | null
+  target_budget: string | number
+  saved_amount: string | number
+  guest_count: number | null
+  venue_name: string | null
+  city: string | null
+  status: MarriagePlanStatus
+  notes: string | null
+  remaining_budget: string | number
+  progress_pct: string | number
+  allocated_total: string | number
+  unallocated_budget: string | number
+  allocation_pct: string | number
+  spent_total: string | number
+  budget_items: MarriageBudgetItem[]
+  created_at: string
+  updated_at: string
+}
+
+export type MarriagePlanPayload = {
+  name: string
+  wedding_date: string | null
+  target_budget: string
+  saved_amount: string
+  guest_count: number | null
+  venue_name: string | null
+  city: string | null
+  status: MarriagePlanStatus
+  notes: string | null
+}
+
+export type InsurancePolicyType = 'term' | 'endowment' | 'ulip' | 'whole_life' | 'money_back' | 'health' | 'general' | 'other'
+export type PremiumFrequency = 'monthly' | 'quarterly' | 'half_yearly' | 'yearly' | 'single'
+export type InsurancePolicyStatus = 'active' | 'lapsed' | 'paid_up' | 'matured' | 'closed'
+
+export type InsurancePolicy = {
+  id: number
+  provider_name: string
+  policy_name: string
+  policy_type: InsurancePolicyType
+  policy_number: string | null
+  policy_number_last4: string | null
+  policy_term_years: number | null
+  premium_paying_term_years: number | null
+  commencement_date: string | null
+  premium_amount: string | number | null
+  premium_frequency: PremiumFrequency | null
+  next_premium_date: string | null
+  sum_assured: string | number
+  maturity_date: string | null
+  vested_bonus: string | number
+  interim_bonus: string | number
+  status: InsurancePolicyStatus
+  nominee_name: string | null
+  notes: string | null
+  annual_premium: string | number | null
+  basic_maturity_benefit: string | number
+  estimated_maturity_amount: string | number
+  created_at: string
+  updated_at: string
+}
+
+export type InsurancePolicyPayload = {
+  provider_name: string
+  policy_name: string
+  policy_type: InsurancePolicyType
+  policy_number: string | null
+  policy_number_last4: string | null
+  policy_term_years: number | null
+  premium_paying_term_years: number | null
+  commencement_date: string | null
+  premium_amount: string | null
+  premium_frequency: PremiumFrequency | null
+  next_premium_date: string | null
+  sum_assured: string
+  maturity_date: string | null
+  vested_bonus: string
+  interim_bonus: string
+  status: InsurancePolicyStatus
+  nominee_name: string | null
+  notes: string | null
+}
+
+export type InsurancePolicySummary = {
+  policies_count: number
+  active_policies_count: number
+  total_sum_assured: string | number
+  total_annual_premium: string | number
+  unknown_premium_policies_count: number
+  upcoming_premiums_count: number
+}
+
+export type PremiumPayment = {
+  id: number
+  policy_id: number
+  payment_date: string
+  amount: string | number
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type PremiumPaymentPayload = {
+  payment_date: string
+  amount: string
+  notes: string | null
+}
+
+export type SurvivalBenefitStatus = 'upcoming' | 'received' | 'overdue'
+
+export type SurvivalBenefit = {
+  id: number
+  policy_id: number
+  expected_date: string
+  expected_amount: string | number
+  actual_received_date: string | null
+  actual_received_amount: string | number | null
+  status: SurvivalBenefitStatus
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type SurvivalBenefitPayload = {
+  expected_date: string
+  expected_amount: string
+  actual_received_date: string | null
+  actual_received_amount: string | null
+  status: SurvivalBenefitStatus
+  notes: string | null
+}
+
+export type InsurancePolicyDetail = InsurancePolicy & {
+  premium_payments: PremiumPayment[]
+  survival_benefits: SurvivalBenefit[]
+  total_premiums_paid: string | number
+  total_benefits_received: string | number
+  upcoming_payout: SurvivalBenefit | null
+}
+
 export type DashboardSummary = {
   total_invested?: string | number
   current_value?: string | number
@@ -370,7 +560,7 @@ export type HoldingsAnalyticsResponse = {
 export type FinancialGoal = {
   id: number
   name: string
-  goal_type: 'emergency_fund' | 'travel' | 'retirement' | 'house' | 'vehicle' | 'education' | 'custom'
+  goal_type: 'emergency_fund' | 'travel' | 'retirement' | 'house' | 'vehicle' | 'education' | 'marriage' | 'custom'
   target_amount: string | number
   current_amount: string | number
   target_date: string | null
@@ -405,11 +595,27 @@ export type FinancialGoal = {
   variance_pct: string | number | null
   home_contributions_total?: string | number
   linked_contributions_count?: number
+  marriage_budget_item_id?: number | null
+  marriage_budget_item_title?: string | null
+  marriage_budget_category?: string | null
+  marriage_plan_name?: string | null
   created_at: string
   updated_at: string
 }
 
+export type GoalMarriageLink = {
+  mode: 'none' | 'existing_item' | 'new_item'
+  item_id?: number | null
+  category?: MarriageBudgetCategory
+  /** The item the goal was linked to when the form opened. */
+  replaces_item_id?: number | null
+}
+
 export type FinancialGoalPayload = {
+  /** Idempotency key: repeating a create with the same key never adds a second goal. */
+  client_request_id?: string
+  /** Saved in the same transaction as the goal. Omit to leave the link unchanged. */
+  marriage_link?: GoalMarriageLink
   name: string
   goal_type: FinancialGoal['goal_type']
   target_amount: string
@@ -587,6 +793,44 @@ export type ResearchSearchResult = {
   exchange: string
   sector: string | null
   market_cap_category: string | null
+}
+
+export type IPOBoard = 'mainboard' | 'sme'
+
+export type IPOListing = {
+  id: string
+  name: string
+  board: IPOBoard
+  status: 'upcoming' | 'open' | 'closed'
+  gmp: number | null
+  gmp_percent: number | null
+  subscription_multiple: number | null
+  issue_price: string | null
+  issue_size: string | null
+  lot_size: number | null
+  open_date: string | null
+  close_date: string | null
+  allotment_date: string | null
+  listing_date: string | null
+  updated_at: string | null
+  source_url: string
+}
+
+export type IPOListingsResponse = {
+  listings: IPOListing[]
+  source_name: string
+  source_url: string
+  fetched_at: string
+}
+
+export type IPORiskAnalysis = {
+  signal: 'positive' | 'mixed' | 'caution' | 'insufficient_data'
+  risk_level: 'low' | 'moderate' | 'high' | 'unknown'
+  confidence: 'low' | 'medium' | 'high'
+  summary: string
+  positives: string[]
+  risks: string[]
+  data_gaps: string[]
 }
 
 export type CompanyOverview = {
@@ -1491,6 +1735,20 @@ type FetchOptions = RequestInit & {
   signal?: AbortSignal
 }
 
+export type BulkPriceRefreshResponse = {
+  updated_count: number
+  failed_count: number
+  failures: Array<{ holding_id: number; symbol: string; reason: string }>
+  market_open: boolean
+}
+
+/** `live` is the cheap polling mode: the backend skips prices that cannot have changed. */
+export function refreshHoldingPrices(live = false) {
+  return apiFetch<BulkPriceRefreshResponse>(`/api/holdings/refresh-prices${live ? '?live=true' : ''}`, {
+    method: 'POST',
+  })
+}
+
 export async function apiFetch<T>(path: string, options: FetchOptions = {}): Promise<T> {
   const { headers: optionHeaders, ...requestOptions } = options
   const url = `${API_BASE_URL}${path}`
@@ -1705,6 +1963,122 @@ export function updateFixedSavingsAccount(accountId: number, payload: FixedSavin
 
 export function deleteFixedSavingsAccount(accountId: number) {
   return apiFetch<void>(`/api/fixed-savings/${accountId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function getMarriagePlan(signal?: AbortSignal) {
+  return apiFetch<MarriagePlan | null>('/api/marriage-plan', { signal })
+}
+
+export function createMarriagePlan(payload: MarriagePlanPayload) {
+  return apiFetch<MarriagePlan>('/api/marriage-plan', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateMarriagePlan(payload: MarriagePlanPayload) {
+  return apiFetch<MarriagePlan>('/api/marriage-plan', {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function createMarriageBudgetItem(payload: MarriageBudgetItemPayload) {
+  return apiFetch<MarriageBudgetItem>('/api/marriage-plan/items', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateMarriageBudgetItem(itemId: number, payload: Partial<MarriageBudgetItemPayload>) {
+  return apiFetch<MarriageBudgetItem>(`/api/marriage-plan/items/${itemId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteMarriageBudgetItem(itemId: number) {
+  return apiFetch<void>(`/api/marriage-plan/items/${itemId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function createGoalForMarriageBudgetItem(itemId: number) {
+  return apiFetch<MarriageBudgetItem>(`/api/marriage-plan/items/${itemId}/create-goal`, {
+    method: 'POST',
+  })
+}
+
+export function getInsurancePolicies(signal?: AbortSignal) {
+  return apiFetch<InsurancePolicy[]>('/api/insurance-policies', { signal })
+}
+
+export function getInsurancePolicySummary(signal?: AbortSignal) {
+  return apiFetch<InsurancePolicySummary>('/api/insurance-policies/summary', { signal })
+}
+
+export function getInsurancePolicyDetail(policyId: number, signal?: AbortSignal) {
+  return apiFetch<InsurancePolicyDetail>(`/api/insurance-policies/${policyId}`, { signal })
+}
+
+export function createInsurancePolicy(payload: InsurancePolicyPayload) {
+  return apiFetch<InsurancePolicy>('/api/insurance-policies', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateInsurancePolicy(policyId: number, payload: InsurancePolicyPayload) {
+  return apiFetch<InsurancePolicy>(`/api/insurance-policies/${policyId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteInsurancePolicy(policyId: number) {
+  return apiFetch<void>(`/api/insurance-policies/${policyId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function createPremiumPayment(policyId: number, payload: PremiumPaymentPayload) {
+  return apiFetch<PremiumPayment>(`/api/insurance-policies/${policyId}/premium-payments`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updatePremiumPayment(policyId: number, paymentId: number, payload: PremiumPaymentPayload) {
+  return apiFetch<PremiumPayment>(`/api/insurance-policies/${policyId}/premium-payments/${paymentId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deletePremiumPayment(policyId: number, paymentId: number) {
+  return apiFetch<void>(`/api/insurance-policies/${policyId}/premium-payments/${paymentId}`, {
+    method: 'DELETE',
+  })
+}
+
+export function createSurvivalBenefit(policyId: number, payload: SurvivalBenefitPayload) {
+  return apiFetch<SurvivalBenefit>(`/api/insurance-policies/${policyId}/survival-benefits`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateSurvivalBenefit(policyId: number, benefitId: number, payload: SurvivalBenefitPayload) {
+  return apiFetch<SurvivalBenefit>(`/api/insurance-policies/${policyId}/survival-benefits/${benefitId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteSurvivalBenefit(policyId: number, benefitId: number) {
+  return apiFetch<void>(`/api/insurance-policies/${policyId}/survival-benefits/${benefitId}`, {
     method: 'DELETE',
   })
 }
@@ -2123,6 +2497,20 @@ export function generateAIResearchReport(symbol: string, refresh = false) {
     `/api/research/asset/${encodeURIComponent(symbol)}/ai-reports${refreshQuery}`,
     { method: 'POST', cache: 'no-store' },
   )
+}
+
+export function getResearchIPOs(board: IPOBoard, signal?: AbortSignal, refresh = false) {
+  const query = new URLSearchParams({ board })
+  if (refresh) query.set('refresh', 'true')
+  return apiFetch<IPOListingsResponse>(`/api/research/ipos?${query}`, { signal, cache: 'no-store' })
+}
+
+export function analyzeIPO(listing: IPOListing) {
+  return apiFetch<IPORiskAnalysis>('/api/research/ipos/analyze', {
+    method: 'POST',
+    body: JSON.stringify({ listing }),
+    cache: 'no-store',
+  })
 }
 
 // ── Stocks → AI View ────────────────────────────────────────────────────────

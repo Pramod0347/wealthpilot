@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     app_name: str = "WealthPilot API"
     app_env: str = "development"
     dev_auth_bypass: bool = False
-    database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/wealthpilot"
+    database_url: str = "postgresql+psycopg://wealthpilot_user:wealthpilot_dev_password@127.0.0.1:5433/wealthpilot_db"
     # Comma-separated list of allowed frontend origins, e.g. "https://money.pramodgoudar.com"
     frontend_url: str = ""
     # Optional cookie overrides for production deployments.

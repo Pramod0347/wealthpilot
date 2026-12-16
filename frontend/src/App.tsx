@@ -13,6 +13,8 @@ import DepositsPage from './components/DepositsPage'
 import FixedSavingsPage from './components/FixedSavingsPage'
 import CashflowPage from './components/CashflowPage'
 import GoalsPage from './components/GoalsPage'
+import MarriagePlanPage from './components/MarriagePlanPage'
+import PoliciesPage from './components/PoliciesPage'
 import ReportsPage from './components/ReportsPage'
 import TaxCenterPage from './components/TaxCenterPage'
 import LoginPage from './components/auth/LoginPage'
@@ -22,7 +24,7 @@ import { Icon, type IconName } from './components/Icon'
 import { ApiError, checkAuth, checkServerHealth, getStoredAuthToken, loginUser, logoutUser, setStoredAuthToken } from './lib/api'
 import { queryKeys } from './queries/queryKeys'
 
-type PageKey = 'dashboard' | 'stocks' | 'research' | 'banks' | 'deposits' | 'pfepf' | 'cards' | 'transactions' | 'analytics' | 'goals' | 'tax' | 'reports'
+type PageKey = 'dashboard' | 'stocks' | 'research' | 'banks' | 'deposits' | 'pfepf' | 'cards' | 'transactions' | 'analytics' | 'goals' | 'marriage' | 'policies' | 'tax' | 'reports'
 type BootstrapState =
   | 'checking_server'
   | 'server_warming'
@@ -53,6 +55,8 @@ const mobileMoreNav: NavItem[] = [
   { key: 'transactions', label: 'Cashflow', icon: 'transactions' },
   { key: 'analytics', label: 'Analytics', icon: 'analytics' },
   { key: 'goals', label: 'Goals', icon: 'portfolio' },
+  { key: 'marriage', label: 'Marriage Plan', icon: 'marriage' },
+  { key: 'policies', label: 'Policies', icon: 'policies' },
   { key: 'tax', label: 'Tax Center', icon: 'reports' },
   { key: 'reports', label: 'Reports', icon: 'reports' },
   { key: 'settings', label: 'Settings', icon: 'settings' },
@@ -69,6 +73,8 @@ const PAGE_PATHS: Record<PageKey, string> = {
   transactions: '/cashflow',
   analytics: '/analytics',
   goals: '/goals',
+  marriage: '/marriage-plan',
+  policies: '/policies',
   tax: '/tax',
   reports: '/reports',
 }
@@ -273,6 +279,16 @@ export default function App() {
       title: 'Goals',
       subtitle: 'Track personal financial targets and funding progress',
       content: <GoalsPage onNavigate={(page) => setActivePage(page as PageKey)} />,
+    },
+    marriage: {
+      title: 'Marriage Plan',
+      subtitle: 'Wedding budget, date, guests, venue, and savings',
+      content: <MarriagePlanPage />,
+    },
+    policies: {
+      title: 'Policies',
+      subtitle: 'LIC and insurance policy tracker',
+      content: <PoliciesPage />,
     },
     tax: {
       title: 'Tax Center',

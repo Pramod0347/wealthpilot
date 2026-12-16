@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import type { Holding as ApiHolding } from '../../lib/api'
 import { formatINR, formatNativeMoney, formatSignedPct, getTrendClass } from '../../lib/format'
 import { Icon } from '../Icon'
@@ -21,6 +21,8 @@ export const StockChartModal: React.FC<StockChartModalProps> = ({
   onClose,
   onEdit,
 }) => {
+  const [historyPrice, setHistoryPrice] = useState<number | null>(null)
+
   // Close on Escape key
   useEffect(() => {
     if (!isOpen) return
@@ -30,6 +32,10 @@ export const StockChartModal: React.FC<StockChartModalProps> = ({
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isOpen, onClose])
+
+  useEffect(() => {
+    setHistoryPrice(null)
+  }, [holding?.id])
 
   if (!isOpen || !holding) return null
 
@@ -41,8 +47,11 @@ export const StockChartModal: React.FC<StockChartModalProps> = ({
     country: holding.country,
   })
   const currentPrice = toNumber(holding.current_price)
-  const returnPct = toNumber(holding.return_pct)
-  const pnl = toNumber(holding.pnl)
+  // Closed positions are no longer refreshed, so the chart has the newer price there.
+  const displayPrice = toNumber(holding.quantity) > 0 ? currentPrice : historyPrice ?? currentPrice
+  const avgBuyPrice = toNumber(holding.avg_buy_price)
+  const returnPct = avgBuyPrice > 0 ? ((displayPrice - avgBuyPrice) / avgBuyPrice) * 100 : toNumber(holding.return_pct)
+  const pnl = displayPrice - avgBuyPrice
 
   return (
     <div
@@ -90,10 +99,10 @@ export const StockChartModal: React.FC<StockChartModalProps> = ({
             {/* Price & Return display */}
             <div className="text-right">
               <div className="font-mono text-base font-bold text-slate-900 dark:text-white">
-                {formatNativeMoney(currentPrice, holding.currency)}
+                {formatNativeMoney(displayPrice, holding.currency)}
                 {holding.country === 'US' && (
                   <span className="ml-1.5 text-xs font-normal text-slate-400">
-                    ({formatINR(currentPrice * toNumber(holding.effective_fx_rate_to_inr))})
+                    ({formatINR(displayPrice * toNumber(holding.effective_fx_rate_to_inr))})
                   </span>
                 )}
               </div>
@@ -148,7 +157,8 @@ export const StockChartModal: React.FC<StockChartModalProps> = ({
             currency={holding.currency}
             assetType={holding.asset_type}
             avgBuyPrice={holding.avg_buy_price}
-            currentPrice={holding.current_price}
+            currentPrice={displayPrice}
+            onLatestPriceChange={setHistoryPrice}
             height={560}
             showToolbar={true}
           />

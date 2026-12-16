@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import {
   ApiError,
   createQuickAchievement,
@@ -13,6 +13,7 @@ import {
   type FinancialGoalPayload,
   type FinancialGoalSummary,
   type FixedSavingsAccount,
+  type MarriageBudgetCategory,
   type QuickAchievementPayload,
 } from '../lib/api'
 import { formatINR, formatINRShort, formatPct, getTrendClass } from '../lib/format'
@@ -44,6 +45,7 @@ import {
   Table as TableIcon,
   AlertCircle,
   ArrowRight,
+  HeartHandshake,
   Info,
 } from 'lucide-react'
 import {
@@ -51,6 +53,7 @@ import {
   useFinancialGoalsQuery,
   useFinancialGoalsSummaryQuery,
   useFixedSavingsAccountsQuery,
+  useMarriagePlanQuery,
 } from '../queries/hooks'
 import { queryKeys } from '../queries/queryKeys'
 import { primaryButtonClass, secondaryButtonClass } from '../styles/buttonStyles'
@@ -145,10 +148,26 @@ const goalTypeOptions: Array<{ value: FinancialGoal['goal_type']; label: string 
   { value: 'emergency_fund', label: 'Emergency Fund' },
   { value: 'vehicle', label: 'Vehicle' },
   { value: 'house', label: 'House / Home Spends' },
+  { value: 'marriage', label: 'Marriage' },
   { value: 'travel', label: 'Travel' },
   { value: 'retirement', label: 'Retirement' },
   { value: 'education', label: 'Education' },
   { value: 'custom', label: 'Custom' },
+]
+
+const marriageCategoryOptions: Array<{ value: MarriageBudgetCategory; label: string }> = [
+  { value: 'venue', label: 'Venue & Hall' },
+  { value: 'catering', label: 'Catering & Food' },
+  { value: 'gold_jewelry', label: 'Gold & Jewelry' },
+  { value: 'outfits', label: 'Outfits & Makeup' },
+  { value: 'photography', label: 'Photography & Video' },
+  { value: 'decor', label: 'Decor & Lighting' },
+  { value: 'entertainment', label: 'Music & Entertainment' },
+  { value: 'gifts_favors', label: 'Gifts & Invites' },
+  { value: 'travel_stay', label: 'Travel & Stay' },
+  { value: 'honeymoon', label: 'Honeymoon' },
+  { value: 'rituals', label: 'Rituals & Priest' },
+  { value: 'other', label: 'Contingency / Other' },
 ]
 
 const linkedSourceOptions: Array<{ value: NonNullable<FinancialGoal['linked_source_type']>; label: string }> = [
@@ -241,6 +260,8 @@ function goalTypeIcon(type: FinancialGoal['goal_type']): IconName {
       return 'buy'
     case 'education':
       return 'reports'
+    case 'marriage':
+      return 'marriage'
     default:
       return 'ai'
   }
@@ -252,6 +273,8 @@ function renderGoalIcon(type: FinancialGoal['goal_type'], className = 'h-5 w-5')
       return <Car className={className} />
     case 'house':
       return <Home className={className} />
+    case 'marriage':
+      return <HeartHandshake className={className} />
     case 'travel':
       return <Plane className={className} />
     case 'education':
@@ -271,6 +294,8 @@ function getCategoryGradient(type: FinancialGoal['goal_type']) {
       return 'border-blue-500/20 bg-gradient-to-br from-blue-500/15 to-indigo-500/10 text-blue-600 dark:text-blue-400'
     case 'house':
       return 'border-amber-500/20 bg-gradient-to-br from-amber-500/15 to-orange-500/10 text-amber-600 dark:text-amber-400'
+    case 'marriage':
+      return 'border-rose-500/20 bg-gradient-to-br from-rose-500/15 to-pink-500/10 text-rose-600 dark:text-rose-400'
     case 'travel':
       return 'border-sky-500/20 bg-gradient-to-br from-sky-500/15 to-cyan-500/10 text-sky-600 dark:text-sky-400'
     case 'emergency_fund':
@@ -369,6 +394,11 @@ function FormField({ label, error, children }: { label: string; error?: string; 
   )
 }
 
+// crypto.randomUUID is missing when the app is opened over plain HTTP on the home network.
+function newRequestId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) => void } = {}) {
   const queryClient = useQueryClient()
   const { privacyMode } = usePrivacyMode()
@@ -396,15 +426,22 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
   const [markAchievedForm, setMarkAchievedForm] = useState<MarkAchievedFormState>(defaultMarkAchievedForm)
   const [markAchievedErrors, setMarkAchievedErrors] = useState<MarkAchievedErrors>({})
   const [formErrorMessage, setFormErrorMessage] = useState<string | null>(null)
+  // One key per "new goal" form, reused when a failed save is retried.
+  const createRequestId = useRef(newRequestId())
   const [isSaving, setIsSaving] = useState(false)
   const [statusMessage, setStatusMessage] = useState<string | null>(null)
   const [statusTone, setStatusTone] = useState<'emerald' | 'rose' | 'amber'>('emerald')
+  const [marriageLinkMode, setMarriageLinkMode] = useState<'none' | 'existing_item' | 'new_item'>('none')
+  const [selectedMarriageItemId, setSelectedMarriageItemId] = useState<number | null>(null)
+  const [newMarriageCategory, setNewMarriageCategory] = useState<MarriageBudgetCategory>('other')
 
   // Queries
   const goalsQuery = useFinancialGoalsQuery()
   const summaryQuery = useFinancialGoalsSummaryQuery()
   const bankAccountsQuery = useBankAccountsQuery()
   const fixedSavingsQuery = useFixedSavingsAccountsQuery()
+  const marriagePlanQuery = useMarriagePlanQuery()
+  const marriagePlan = marriagePlanQuery.data ?? null
 
   const goals = (goalsQuery.data as FinancialGoal[] | undefined) ?? []
   const summary = (summaryQuery.data as FinancialGoalSummary | undefined) ?? null
@@ -536,6 +573,7 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
         queryClient.invalidateQueries({ queryKey: ['goals'] }),
         queryClient.invalidateQueries({ queryKey: ['homeContributions'] }),
         queryClient.invalidateQueries({ queryKey: queryKeys.financialGoalsSummary }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.marriagePlan }),
         queryClient.invalidateQueries({ queryKey: queryKeys.dashboardSummary }),
         queryClient.invalidateQueries({ queryKey: queryKeys.analyticsSummary }),
       ])
@@ -545,6 +583,7 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
   }
 
   function openCreateModal() {
+    createRequestId.current = newRequestId()
     setModalMode('goal')
     setEditingGoal(null)
     setGoalToAchieve(null)
@@ -555,6 +594,9 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
     setMarkAchievedForm(defaultMarkAchievedForm)
     setMarkAchievedErrors({})
     setFormErrorMessage(null)
+    setMarriageLinkMode('none')
+    setSelectedMarriageItemId(null)
+    setNewMarriageCategory('other')
     setIsModalOpen(true)
   }
 
@@ -608,6 +650,14 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
         is_active: goal.status === 'active' || goal.status === 'paused',
       })
       setFormErrors({})
+      if (goal.marriage_budget_item_id) {
+        setMarriageLinkMode('existing_item')
+        setSelectedMarriageItemId(goal.marriage_budget_item_id)
+      } else {
+        setMarriageLinkMode('none')
+        setSelectedMarriageItemId(null)
+      }
+      setNewMarriageCategory('other')
     }
     setIsModalOpen(true)
   }
@@ -625,6 +675,9 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
     })
     setMarkAchievedErrors({})
     setFormErrorMessage(null)
+    setMarriageLinkMode('none')
+    setSelectedMarriageItemId(null)
+    setNewMarriageCategory('other')
     setIsModalOpen(true)
   }
 
@@ -789,15 +842,24 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
       } else {
         const payload = buildPayload()
         if (!payload) return
+        if (marriagePlan) {
+          payload.marriage_link = {
+            mode: marriageLinkMode === 'existing_item' && !selectedMarriageItemId ? 'none' : marriageLinkMode,
+            item_id: marriageLinkMode === 'existing_item' ? selectedMarriageItemId : null,
+            category: newMarriageCategory,
+            replaces_item_id: editingGoal?.marriage_budget_item_id ?? null,
+          }
+        }
         if (editingGoal) {
           await updateFinancialGoal(editingGoal.id, payload)
-          setStatusTone('emerald')
-          setStatusMessage(`Updated "${payload.name}".`)
         } else {
-          await createFinancialGoal(payload)
-          setStatusTone('emerald')
-          setStatusMessage(`Created goal "${payload.name}".`)
+          await createFinancialGoal({ ...payload, client_request_id: createRequestId.current })
         }
+
+        setStatusTone('emerald')
+        setStatusMessage(
+          editingGoal ? `Updated "${payload.name}".` : `Created goal "${payload.name}".`,
+        )
       }
 
       setIsModalOpen(false)
@@ -1660,6 +1722,17 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
                                   Home Spends
                                 </span>
                               )}
+                              {goal.marriage_budget_item_id && (
+                                <button
+                                  type="button"
+                                  onClick={() => onNavigate?.('marriage')}
+                                  className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-300 border border-rose-500/20 hover:bg-rose-500/20 transition-colors"
+                                  title="Open Marriage Plan"
+                                >
+                                  <HeartHandshake className="h-3 w-3" />
+                                  Marriage: {goal.marriage_budget_item_title}
+                                </button>
+                              )}
                               {goal.is_emi && (
                                 <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-300 border border-sky-500/20">
                                   EMI
@@ -1931,6 +2004,16 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
                                     <Home className="h-2.5 w-2.5" />
                                     Home Spends
                                   </span>
+                                )}
+                                {goal.marriage_budget_item_id && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onNavigate?.('marriage')}
+                                    className="inline-flex items-center gap-1 rounded bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600 dark:text-rose-300 border border-rose-500/20 hover:bg-rose-500/20"
+                                  >
+                                    <HeartHandshake className="h-2.5 w-2.5" />
+                                    {goal.marriage_budget_item_title}
+                                  </button>
                                 )}
                               </div>
                               <div className="text-[11px] text-slate-400">{goalTypeLabel(goal.goal_type)}</div>
@@ -2325,6 +2408,71 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
                           className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-500"
                         />
                       </div>
+
+                      {marriagePlan ? (
+                        <div className="space-y-3 rounded-2xl border border-rose-500/20 bg-rose-500/5 p-4">
+                          <div className="flex items-center gap-2 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                            <HeartHandshake className="h-4 w-4 shrink-0" />
+                            <span>Link to Marriage Plan ({marriagePlan.name})</span>
+                          </div>
+
+                          <select
+                            value={marriageLinkMode}
+                            onChange={(e) => {
+                              const mode = e.target.value as 'none' | 'existing_item' | 'new_item'
+                              setMarriageLinkMode(mode)
+                              if (mode === 'existing_item' && !selectedMarriageItemId && marriagePlan.budget_items.length > 0) {
+                                const firstFree = marriagePlan.budget_items.find((it) => !it.linked_goal_id || it.linked_goal_id === editingGoal?.id)
+                                setSelectedMarriageItemId(firstFree?.id ?? marriagePlan.budget_items[0].id)
+                              }
+                            }}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 outline-none focus:border-teal-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                          >
+                            <option value="none">Not linked to Marriage Plan</option>
+                            <option value="existing_item" disabled={marriagePlan.budget_items.length === 0}>
+                              Link to existing Marriage Budget Item ({marriagePlan.budget_items.length})
+                            </option>
+                            <option value="new_item">Create a new Marriage Budget Item for this goal</option>
+                          </select>
+
+                          {marriageLinkMode === 'existing_item' && marriagePlan.budget_items.length > 0 ? (
+                            <select
+                              value={selectedMarriageItemId ?? ''}
+                              onChange={(e) => setSelectedMarriageItemId(e.target.value ? Number(e.target.value) : null)}
+                              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 outline-none focus:border-teal-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                            >
+                              {marriagePlan.budget_items.map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.title} · {formatMoney(toNumber(item.allocated_amount))}
+                                  {item.linked_goal_name && item.linked_goal_id !== editingGoal?.id
+                                    ? ` (currently: ${item.linked_goal_name})`
+                                    : ''}
+                                </option>
+                              ))}
+                            </select>
+                          ) : null}
+
+                          {marriageLinkMode === 'new_item' ? (
+                            <FormField label="Marriage Budget Category">
+                              <select
+                                value={newMarriageCategory}
+                                onChange={(e) => setNewMarriageCategory(e.target.value as MarriageBudgetCategory)}
+                                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 outline-none focus:border-teal-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                              >
+                                {marriageCategoryOptions.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </FormField>
+                          ) : null}
+
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Linking maps this goal directly into your Marriage Budget segregation so its funded balance appears alongside your wedding plan.
+                          </p>
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="pt-2">

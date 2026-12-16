@@ -42,6 +42,8 @@ import {
   ExternalLink,
   Maximize2,
   Compass,
+  HeartHandshake,
+  Shield,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -90,6 +92,8 @@ export const icons = {
   chart: CandlestickChart,
   externalLink: ExternalLink,
   maximize: Maximize2,
+  marriage: HeartHandshake,
+  policies: Shield,
 } satisfies Record<string, LucideIcon>
 
 export type IconName = keyof typeof icons

@@ -90,6 +90,17 @@ def normalize_holding_location_fields(holding: Holding) -> None:
         holding.fx_rate_to_inr = Decimal("1")
 
 
+def apply_known_ticker(holding: Holding) -> bool:
+    """Fill in the provider symbol of a well-known ticker. Manual pricing is left alone."""
+    clean_sym = (holding.symbol or "").strip().upper()
+    if holding.price_source == "manual" or holding.exchange_symbol or clean_sym not in KNOWN_AUTO_TICKERS:
+        return False
+    holding.exchange_symbol = KNOWN_AUTO_TICKERS[clean_sym]
+    holding.price_source = "mfapi" if holding.asset_type == "mutual_fund" else "yfinance"
+    normalize_holding_location_fields(holding)
+    return True
+
+
 def resolve_refresh_symbol(holding: Holding) -> str:
     clean_sym = (holding.symbol or "").strip().upper()
 

@@ -4,9 +4,11 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-GoalType = Literal["emergency_fund", "travel", "retirement", "house", "vehicle", "education", "custom"]
+from app.schemas.marriage_plan import MarriageBudgetCategory
+
+GoalType = Literal["emergency_fund", "travel", "retirement", "house", "vehicle", "education", "marriage", "custom"]
 GoalLinkedSourceType = Literal["manual", "bank_accounts", "holdings", "fixed_savings", "total_networth", "home_contributions"]
 GoalPriority = Literal["low", "medium", "high"]
 GoalLifecycleStatus = Literal["active", "achieved", "paused", "cancelled"]
@@ -42,8 +44,25 @@ class FinancialGoalBase(BaseModel):
     is_active: bool = True
 
 
+class GoalMarriageLink(BaseModel):
+    """How a goal should be linked to the marriage budget, saved together with the goal."""
+
+    mode: Literal["none", "existing_item", "new_item"]
+    item_id: int | None = None
+    category: MarriageBudgetCategory = "other"
+    # The item the goal was linked to when the user opened the form.
+    replaces_item_id: int | None = None
+
+    @model_validator(mode="after")
+    def _require_item(self) -> GoalMarriageLink:
+        if self.mode == "existing_item" and self.item_id is None:
+            raise ValueError("Select a marriage budget item.")
+        return self
+
+
 class FinancialGoalCreate(FinancialGoalBase):
-    pass
+    client_request_id: str | None = Field(default=None, min_length=1, max_length=64)
+    marriage_link: GoalMarriageLink | None = None
 
 
 class FinancialGoalUpdate(BaseModel):
@@ -71,6 +90,7 @@ class FinancialGoalUpdate(BaseModel):
     emi_processing_fee_gst: Decimal | None = None
     purchase_notes: str | None = None
     is_active: bool | None = None
+    marriage_link: GoalMarriageLink | None = None
 
 
 class MarkGoalAchievedRequest(BaseModel):
@@ -105,6 +125,10 @@ class FinancialGoalRead(FinancialGoalBase):
     variance_pct: Decimal | None = None
     home_contributions_total: Decimal = Decimal("0")
     linked_contributions_count: int = 0
+    marriage_budget_item_id: int | None = None
+    marriage_budget_item_title: str | None = None
+    marriage_budget_category: str | None = None
+    marriage_plan_name: str | None = None
     created_at: datetime
     updated_at: datetime
     model_config = ConfigDict(from_attributes=True)

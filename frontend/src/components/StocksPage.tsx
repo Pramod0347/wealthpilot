@@ -18,6 +18,7 @@ import {
   type InvestmentTransactionPayload,
   type PortfolioPerformanceData,
   type PortfolioRange,
+  refreshHoldingPrices,
 } from '../lib/api'
 import {
   formatINR,
@@ -32,6 +33,7 @@ import {
   useHoldingsQuery,
   useInvestmentTransactionsQuery,
   usePortfolioPerformanceQuery,
+  useLiveHoldingPrices,
 } from '../queries/hooks'
 import { queryKeys } from '../queries/queryKeys'
 import { primaryButtonClass, secondaryButtonClass } from '../styles/buttonStyles'
@@ -115,16 +117,6 @@ type ApiHoldingsAnalytics = {
     current_value: string | number
     pnl: string | number
     return_pct: string | number
-  }>
-}
-
-type BulkRefreshResponse = {
-  updated_count: number
-  failed_count: number
-  failures: Array<{
-    holding_id: number
-    symbol: string
-    reason: string
   }>
 }
 
@@ -425,6 +417,26 @@ function FormField({
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
+function getPriceFeedStatus({ data, error }: ReturnType<typeof useLiveHoldingPrices>) {
+  if (error) {
+    return { live: false, label: 'Feed interrupted', dotClass: 'bg-rose-500', detail: formatApiError(error) }
+  }
+  if (!data) {
+    return { live: false, label: 'Connecting', dotClass: 'bg-slate-400', detail: 'Fetching the latest prices' }
+  }
+  if (data.failed_count > 0) {
+    return {
+      live: false,
+      label: `${data.failed_count} not updating`,
+      dotClass: 'bg-amber-500',
+      detail: `No price for ${data.failures.map((failure) => failure.symbol).join(', ')}`,
+    }
+  }
+  return data.market_open
+    ? { live: true, label: 'Live', dotClass: 'bg-emerald-500', detail: 'Prices update every 15 seconds' }
+    : { live: false, label: 'Market closed', dotClass: 'bg-slate-400', detail: 'Showing the last traded prices' }
+}
+
 export default function StocksPage() {
   const queryClient = useQueryClient()
   const { privacyMode } = usePrivacyMode()
@@ -456,10 +468,13 @@ export default function StocksPage() {
   const [formErrors, setFormErrors] = useState<FormErrors>({})
   const [formErrorMessage, setFormErrorMessage] = useState<string | null>(null)
   const [isSavingHolding, setIsSavingHolding] = useState(false)
-  const [editingHoldingId, setEditingHoldingId] = useState<number | null>(null)
+  // The holding as it was when the form opened. Live prices keep moving underneath,
+  // so edits must be detected against this copy, not the latest query data.
+  const [editingHolding, setEditingHolding] = useState<ApiHolding | null>(null)
+  const editingHoldingId = editingHolding?.id ?? null
   const [selectedHoldingId, setSelectedHoldingId] = useState<number | null>(null)
   const [drawerTab, setDrawerTab] = useState<'overview' | 'transactions'>('overview')
-  const [chartModalHolding, setChartModalHolding] = useState<ApiHolding | null>(null)
+  const [chartModalHoldingId, setChartModalHoldingId] = useState<number | null>(null)
 
   // Transaction Modal State
   const [transactionModalOpen, setTransactionModalOpen] = useState(false)
@@ -479,6 +494,7 @@ export default function StocksPage() {
   const [activeRange, setActiveRange] = useState<PortfolioRange>('6M')
 
   // Queries
+  const livePricesQuery = useLiveHoldingPrices()
   const holdingsQuery = useHoldingsQuery()
   const analyticsQuery = useHoldingsAnalyticsQuery()
   const portfolioPerformanceQuery = usePortfolioPerformanceQuery(activeRange)
@@ -486,6 +502,7 @@ export default function StocksPage() {
   const transactionsQuery = useInvestmentTransactionsQuery(undefined)
 
   const holdings = (holdingsQuery.data ?? []) as ApiHolding[]
+  const chartModalHolding = holdings.find((holding) => holding.id === chartModalHoldingId) ?? null
   const transactions = transactionsQuery.data ?? []
   const analytics = (analyticsQuery.data ?? null) as ApiHoldingsAnalytics | null
   const holdingsLoading = holdingsQuery.isLoading
@@ -763,7 +780,7 @@ export default function StocksPage() {
 
   const latestUpdate = useMemo(() => {
     const timestamps = holdings
-      .flatMap((h) => [h.updated_at, h.last_price_refreshed_at])
+      .map((h) => h.last_price_refreshed_at)
       .filter(Boolean) as string[]
     if (timestamps.length === 0) return null
     return (
@@ -773,6 +790,8 @@ export default function StocksPage() {
         .sort((a, b) => b.getTime() - a.getTime())[0] ?? null
     )
   }, [holdings])
+
+  const priceFeed = getPriceFeedStatus(livePricesQuery)
 
   // Data Refresh Handlers
   async function refreshData() {
@@ -791,7 +810,7 @@ export default function StocksPage() {
     setIsRefreshingAllPrices(true)
     setStatusMessage(null)
     try {
-      const response = await apiFetch<BulkRefreshResponse>('/api/holdings/refresh-prices', { method: 'POST' })
+      const response = await refreshHoldingPrices()
       if (response.failed_count > 0) {
         setStatusTone('amber')
         const failedSymbols = response.failures.map((failure) => failure.symbol).join(', ')
@@ -859,7 +878,7 @@ export default function StocksPage() {
 
   // Holding Modal Handlers
   function openCreateModal() {
-    setEditingHoldingId(null)
+    setEditingHolding(null)
     setHoldingForm(defaultHoldingForm)
     setFormErrors({})
     setFormErrorMessage(null)
@@ -868,7 +887,7 @@ export default function StocksPage() {
 
   function openEditModal(holding: ApiHolding) {
     const holdingClass = getInvestmentClass(holding)
-    setEditingHoldingId(holding.id)
+    setEditingHolding(holding)
     setHoldingForm({
       symbol: holding.symbol,
       company_name: holding.company_name,
@@ -980,7 +999,24 @@ export default function StocksPage() {
       if (editingHoldingId !== null) {
         delete payload.quantity
         delete payload.avg_buy_price
-        if (holdingForm.price_source !== 'manual') delete payload.current_price
+        if (editingHolding && holdingForm.price_source === editingHolding.price_source) {
+          delete payload.price_source
+        }
+        if (
+          editingHolding &&
+          Number(avgBuyPrice) !== Number(editingHolding.avg_buy_price)
+        ) {
+          payload.avg_buy_price = avgBuyPrice
+        }
+        if (
+          editingHolding &&
+          Number(currentPrice) !== Number(editingHolding.current_price)
+        ) {
+          payload.current_price = currentPrice
+          payload.price_source = 'manual'
+        } else if (holdingForm.price_source !== 'manual') {
+          delete payload.current_price
+        }
       }
 
       const method = editingHoldingId === null ? 'POST' : 'PATCH'
@@ -988,7 +1024,7 @@ export default function StocksPage() {
 
       await apiFetch(url, { method, body: JSON.stringify(payload) })
       setIsHoldingModalOpen(false)
-      setEditingHoldingId(null)
+      setEditingHolding(null)
       setHoldingForm(defaultHoldingForm)
       await refreshData()
     } catch (error) {
@@ -1111,14 +1147,23 @@ export default function StocksPage() {
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <div className="flex items-center gap-2">
             <span className="relative flex h-2.5 w-2.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
+              {priceFeed.live ? (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              ) : null}
+              <span className={['relative inline-flex h-2.5 w-2.5 rounded-full', priceFeed.dotClass].join(' ')} />
             </span>
-            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Live Feed</span>
+            <span
+              title={priceFeed.detail}
+              className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500"
+            >
+              {priceFeed.label}
+            </span>
           </div>
           <span className="hidden text-slate-300 dark:text-slate-700 sm:inline">|</span>
-          <span className="text-xs text-slate-600 dark:text-slate-300">
-            {latestUpdate ? `Synced ${formatCompactTimestamp(latestUpdate.toISOString())}` : 'Live prices active'}
+          <span className="text-xs tabular-nums text-slate-600 dark:text-slate-300">
+            {latestUpdate
+              ? `Prices as of ${latestUpdate.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' })} IST`
+              : 'No prices fetched yet'}
           </span>
           {liveUsdInrRate > 0 && (
             <span className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-0.5 text-xs font-medium text-sky-700 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300">
@@ -2023,7 +2068,7 @@ export default function StocksPage() {
                       return (
                         <tr
                           key={row.id}
-                          onClick={() => setChartModalHolding(row)}
+                          onClick={() => setChartModalHoldingId(row.id)}
                           className="group cursor-pointer transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
                         >
                           {/* Symbol & Company */}
@@ -2166,7 +2211,7 @@ export default function StocksPage() {
                   return (
                     <div
                       key={`card-${row.id}`}
-                      onClick={() => setChartModalHolding(row)}
+                      onClick={() => setChartModalHoldingId(row.id)}
                       className="group cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition-all hover:border-teal-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900/60 dark:hover:border-teal-500/40"
                     >
                       <div className="flex items-start justify-between gap-2">
@@ -2921,19 +2966,28 @@ export default function StocksPage() {
                         setHoldingForm((current) => ({ ...current, avg_buy_price: event.target.value }))
                       }
                       placeholder="1500"
-                      disabled={editingHoldingId !== null}
+                      disabled={editingHoldingId !== null && toNumber(editingHolding?.quantity) <= 0}
                       className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white disabled:opacity-60"
                     />
                   </FormField>
+                  {editingHoldingId !== null && toNumber(editingHolding?.quantity) > 0 ? (
+                    <p className="-mt-3 text-[10px] text-slate-400 sm:col-span-2">
+                      Updates buy prices in the current open position to match this average.
+                    </p>
+                  ) : null}
 
                   <FormField label={holdingForm.asset_type === 'mutual_fund' ? 'NAV' : 'Current Price'} error={formErrors.current_price}>
                     <input
                       value={holdingForm.current_price}
                       onChange={(event) =>
-                        setHoldingForm((current) => ({ ...current, current_price: event.target.value }))
+                        setHoldingForm((current) => ({
+                          ...current,
+                          current_price: event.target.value,
+                          ...(editingHoldingId !== null ? { price_source: 'manual' } : {}),
+                        }))
                       }
                       placeholder="1650"
-                      disabled={holdingForm.price_source !== 'manual'}
+                      disabled={holdingForm.price_source !== 'manual' && editingHoldingId === null}
                       className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white disabled:opacity-60"
                     />
                   </FormField>
@@ -3040,7 +3094,7 @@ export default function StocksPage() {
       <StockChartModal
         holding={chartModalHolding}
         isOpen={chartModalHolding !== null}
-        onClose={() => setChartModalHolding(null)}
+        onClose={() => setChartModalHoldingId(null)}
         onEdit={(holding) => setSelectedHoldingId(holding.id)}
       />
     </div>

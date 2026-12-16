@@ -44,6 +44,7 @@ import {
   useDashboardSummaryQuery,
   useFinancialGoalsQuery,
   useHoldingsQuery,
+  useLiveHoldingPrices,
   usePortfolioIntelligenceQuery,
   usePortfolioPerformanceQuery,
 } from '../queries/hooks'
@@ -396,6 +397,7 @@ export default function Dashboard({
   const [compositionTab, setCompositionTab] = useState<'buckets' | 'holdings'>('buckets')
 
   // Queries
+  useLiveHoldingPrices()
   const summaryQuery = useDashboardSummaryQuery()
   const holdingsQuery = useHoldingsQuery()
   const cardsQuery = useCreditCardsQuery()

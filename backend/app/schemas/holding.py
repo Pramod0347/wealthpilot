@@ -42,6 +42,7 @@ class HoldingUpdate(BaseModel):
     exchange: str | None = None
     exchange_symbol: str | None = None
     fx_rate_to_inr: Decimal | None = None
+    avg_buy_price: Decimal | None = Field(default=None, ge=0)
     current_price: Decimal | None = None
     sector: str | None = None
     notes: str | None = None
@@ -82,6 +83,7 @@ class BulkPriceRefreshResponse(BaseModel):
     updated_count: int
     failed_count: int
     failures: list[BulkPriceRefreshFailure]
+    market_open: bool = False
 
 
 class HoldingAnalyticsItem(BaseModel):

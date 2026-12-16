@@ -22,7 +22,13 @@ from app.models.financial_goal import FinancialGoal  # noqa: F401
 from app.models.fixed_savings_account import FixedSavingsAccount  # noqa: F401
 from app.models.holding import Holding  # noqa: F401
 from app.models.home_contribution import HomeContribution  # noqa: F401
+from app.models.insurance_policy import (  # noqa: F401
+    InsurancePolicy,
+    InsurancePremiumPayment,
+    InsuranceSurvivalBenefit,
+)
 from app.models.investment_transaction import InvestmentTransaction  # noqa: F401
+from app.models.marriage_plan import MarriagePlan  # noqa: F401
 from app.models.portfolio_snapshot import PortfolioSnapshot  # noqa: F401
 from app.models.research import AIResearchReport  # noqa: F401
 from app.models.tax_year import TaxYear  # noqa: F401
