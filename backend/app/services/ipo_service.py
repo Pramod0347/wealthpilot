@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import html
+import json
 import logging
 import re
 from datetime import datetime, timedelta, timezone
-from html.parser import HTMLParser
 from urllib.parse import urljoin
 from urllib.request import Request, urlopen
 
@@ -35,36 +36,6 @@ class IPOAIProviderFailure(Exception):
     pass
 
 
-class _TableParser(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.rows: list[list[dict[str, str | None]]] = []
-        self._row: list[dict[str, str | None]] | None = None
-        self._cell: dict[str, str | None] | None = None
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attributes = dict(attrs)
-        if tag == "tr":
-            self._row = []
-        elif tag in {"td", "th"} and self._row is not None:
-            self._cell = {"text": "", "href": None}
-        elif tag == "a" and self._cell is not None:
-            self._cell["href"] = attributes.get("href")
-
-    def handle_endtag(self, tag: str) -> None:
-        if tag in {"td", "th"} and self._row is not None and self._cell is not None:
-            self._row.append(self._cell)
-            self._cell = None
-        elif tag == "tr" and self._row is not None:
-            if self._row:
-                self.rows.append(self._row)
-            self._row = None
-
-    def handle_data(self, data: str) -> None:
-        if self._cell is not None:
-            self._cell["text"] = (self._cell["text"] or "") + data
-
-
 def _number_from_text(value: str | None) -> float | None:
     if not value:
         return None
@@ -77,15 +48,6 @@ def _number_from_text(value: str | None) -> float | None:
         return None
 
 
-def _gmp_from_text(value: str | None) -> float | None:
-    if not value:
-        return None
-    match = re.search(r"₹\s*(-?\d[\d,]*(?:\.\d+)?)", value)
-    if not match:
-        return None
-    return float(match.group(1).replace(",", ""))
-
-
 def _date_text(value: str | None) -> str | None:
     if not value:
         return None
@@ -93,90 +55,93 @@ def _date_text(value: str | None) -> str | None:
     return match.group(1).replace(" ", "") if match else None
 
 
-def _parse_listing(row: list[dict[str, str | None]], columns: dict[str, int]) -> IPOListing | None:
-    if len(row) <= max(columns.values()):
+_FLIGHT_CHUNK = re.compile(r'self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)')
+_STATUSES = {"U": "upcoming", "O": "open", "C": "closed"}
+_BOARDS = {"IPO": "mainboard", "SME": "sme"}
+
+
+def _text(value: object) -> str | None:
+    """Plain text of a provider cell, which may contain HTML and entities."""
+    cleaned = html.unescape(re.sub(r"<[^>]+>", " ", str(value or ""))).strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned if cleaned and cleaned not in {"-", "--"} else None
+
+
+def _ipo_records(page: str) -> list[dict[str, object]] | None:
+    """The listing rows embedded in the page's Next.js data, or None if absent.
+
+    The provider renders its table from this data, so it carries more than the
+    visible columns (GMP and GMP % are no longer shown as a column).
+    """
+    chunks: list[str] = []
+    for raw in _FLIGHT_CHUNK.findall(page):
+        try:
+            chunks.append(json.loads(f'"{raw}"'))
+        except ValueError:
+            continue
+    flight = "".join(chunks)
+    decoder = json.JSONDecoder()
+    for match in re.finditer(r'\[\{"', flight):
+        try:
+            rows, _ = decoder.raw_decode(flight, match.start())
+        except ValueError:
+            continue
+        if isinstance(rows, list) and rows and all(isinstance(row, dict) for row in rows):
+            if "~ipo_status1" in rows[0] and "~ipo_name" in rows[0]:
+                return rows
+    return None
+
+
+def _listing_from_record(record: dict[str, object]) -> IPOListing | None:
+    status = _STATUSES.get(str(record.get("~ipo_status1", "")).upper())
+    board = _BOARDS.get(str(record.get("~ipo_category1", "")).upper())
+    name = _text(record.get("~ipo_name"))
+    # Listed issues (LP/LN) and already-allotted ones are past the point of applying.
+    if status is None or board is None or not name or "allotted" in str(record.get("Name", "")).lower():
         return None
 
-    raw_name = (row[columns["name"]]["text"] or "").strip()
-    status_match = re.search(r"(?:IPO|(?:NSE|BSE)\s+SME)([UOC])(?:Allotted)?$", raw_name, re.IGNORECASE)
-    if not status_match or "allotted" in raw_name.lower():
-        return None
-
-    marker = status_match.group(1).upper()
-    name = raw_name[:status_match.start()].strip()
-    if not name:
-        return None
-
-    board = "sme" if "SME" in raw_name.upper() else "mainboard"
-    status = {"U": "upcoming", "O": "open", "C": "closed"}[marker]
-    gmp_text = row[columns["gmp"]]["text"] or ""
-    percent_match = re.search(r"\(\s*(-?\d+(?:\.\d+)?)%\s*\)", gmp_text)
-    issue_id = row[columns["name"]]["href"] or name.lower().replace(" ", "-")
-    issue_id = issue_id.rstrip("/").split("/")[-1]
-    lot_size_value = _number_from_text(row[columns["lot"]]["text"])
-    updated_at = (row[columns["updated"]]["text"] or "").strip() or None
-
-    source_url = urljoin(IPO_SOURCE_URL, row[columns["name"]]["href"] or "")
-    if not source_url.startswith("https://www.investorgain.com/"):
-        source_url = IPO_SOURCE_URL
+    gmp = _number_from_text(_text(record.get("~max_gmp1")))
+    gmp_percent = _number_from_text(_text(record.get("~gmp_percent_calc")))
+    if not gmp:
+        # The provider reports no grey-market quote as 0; show it as unknown.
+        gmp, gmp_percent = None, None
+    issue_price = _text(record.get("Price (₹)"))
+    if not _number_from_text(issue_price):
+        # Price band not announced yet: there is nothing to compute a GMP % against.
+        issue_price, gmp_percent = None, None
+    lot_size = _number_from_text(_text(record.get("Lot")))
+    path = str(record.get("~urlrewrite_folder_name") or "")
+    source_url = urljoin(IPO_SOURCE_URL, path) if path.startswith("/") else IPO_SOURCE_URL
 
     return IPOListing(
-        id=issue_id,
+        id=str(record.get("~id") or name.lower().replace(" ", "-")),
         name=name,
         board=board,
         status=status,
-        gmp=_gmp_from_text(gmp_text),
-        gmp_percent=float(percent_match.group(1)) if percent_match else None,
-        subscription_multiple=_number_from_text(row[columns["subscription"]]["text"]),
-        issue_price=(row[columns["price"]]["text"] or "").strip() or None,
-        issue_size=(row[columns["size"]]["text"] or "").strip() or None,
-        lot_size=int(lot_size_value) if lot_size_value is not None else None,
-        open_date=_date_text(row[columns["open"]]["text"]),
-        close_date=_date_text(row[columns["close"]]["text"]),
-        allotment_date=_date_text(row[columns["allotment"]]["text"]),
-        listing_date=_date_text(row[columns["listing"]]["text"]),
-        updated_at=updated_at,
+        gmp=gmp,
+        gmp_percent=gmp_percent,
+        subscription_multiple=_number_from_text(_text(record.get("Sub"))),
+        issue_price=issue_price,
+        issue_size=_text(record.get("IPO Size")),
+        lot_size=int(lot_size) if lot_size else None,
+        open_date=_date_text(_text(record.get("Open"))),
+        close_date=_date_text(_text(record.get("Close"))),
+        allotment_date=_date_text(_text(record.get("BoA Dt"))),
+        listing_date=_date_text(_text(record.get("Listing"))),
+        updated_at=_text(record.get("Updated-On")),
         source_url=source_url,
     )
 
 
-def parse_ipo_listings(html: str, board: str) -> list[IPOListing]:
+def parse_ipo_listings(page: str, board: str) -> list[IPOListing]:
     if board not in {"mainboard", "sme"}:
         raise ValueError("Board must be mainboard or sme.")
 
-    parser = _TableParser()
-    parser.feed(html)
-    columns: dict[str, int] | None = None
-    listings: list[IPOListing] = []
-    for row in parser.rows:
-        labels = [(cell["text"] or "").strip().lower() for cell in row]
-        if {"name", "gmp", "sub"}.issubset({re.sub(r"[▲▼]", "", label).strip() for label in labels}):
-            cleaned = [re.sub(r"[▲▼]", "", label).strip() for label in labels]
-            columns = {
-                "name": cleaned.index("name"),
-                "gmp": cleaned.index("gmp"),
-                "subscription": cleaned.index("sub"),
-                "price": next((i for i, label in enumerate(cleaned) if label.startswith("price")), -1),
-                "size": next((i for i, label in enumerate(cleaned) if label.startswith("ipo size")), -1),
-                "lot": cleaned.index("lot") if "lot" in cleaned else -1,
-                "open": cleaned.index("open") if "open" in cleaned else -1,
-                "close": cleaned.index("close") if "close" in cleaned else -1,
-                "allotment": next((i for i, label in enumerate(cleaned) if label.startswith("boa")), -1),
-                "listing": cleaned.index("listing") if "listing" in cleaned else -1,
-                "updated": next((i for i, label in enumerate(cleaned) if label.startswith("updated")), -1),
-            }
-            if min(columns.values()) < 0:
-                columns = None
-            continue
-        if columns is None:
-            continue
-        listing = _parse_listing(row, columns)
-        if listing and listing.board == board:
-            listings.append(listing)
-
-    if not columns:
-        raise IPODataSourceError("The IPO provider's table format has changed.")
-    return listings
+    records = _ipo_records(page)
+    if records is None:
+        raise IPODataSourceError("The IPO provider's page format has changed.")
+    listings = (_listing_from_record(record) for record in records)
+    return [listing for listing in listings if listing is not None and listing.board == board]
 
 
 def _download_ipo_page() -> str:

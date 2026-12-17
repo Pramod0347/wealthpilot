@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import unittest
 from unittest.mock import patch
 
@@ -14,30 +15,52 @@ from app.services.ipo_service import (
 )
 
 
-IPO_TABLE = """
-<table>
-  <tr><th>Name▲▼</th><th>GMP▲▼</th><th>🔥Rating</th><th>Sub</th>
-      <th>Price (₹)</th><th>IPO Size</th><th>Lot</th><th>Open</th>
-      <th>Close</th><th>BoA Dt</th><th>Listing</th><th>Updated-On</th><th>Anchor</th></tr>
-  <tr><td><a href="/gmp/mainboard-demo-ipo/101/">Mainboard Demo IPOU</a></td>
-      <td>₹25 (12.50%)20 ↓ / 25 ↑</td><td>🔥</td><td>2.5x</td><td>200</td>
-      <td>₹120.00 Cr</td><td>75</td><td>11-Dec</td><td>15-Dec</td>
-      <td>16-Dec</td><td>18-Dec</td><td>9-Dec 23:37</td><td>✅</td></tr>
-  <tr><td><a href="/gmp/sme-demo-ipo/202/">SME Demo BSE SMEO</a></td>
-      <td>₹-- (0.00%)0 ↓ / 0 ↑</td><td>🔥</td><td>-</td><td>80-84</td>
-      <td>₹40.00 Cr</td><td>1,600</td><td>10-DecGMP: 0</td><td>12-Dec</td>
-      <td>15-Dec</td><td>17-Dec</td><td>9-Dec 23:30</td><td>❌</td></tr>
-  <tr><td><a href="/gmp/allotted-ipo/303/">Already Allotted IPOCAllotted</a></td>
-      <td>₹12 (5.00%)</td><td>🔥</td><td>15x</td><td>240</td>
-      <td>₹80.00 Cr</td><td>60</td><td>1-Dec</td><td>3-Dec</td>
-      <td>4-Dec</td><td>8-Dec</td><td>9-Dec 23:00</td><td>✅</td></tr>
-</table>
-"""
+def _record(name: str, status: str, category: str, **overrides: str) -> dict[str, str]:
+    record = {
+        "~ipo_name": name,
+        "Name": f"<a href='/gmp/x/1/'>{name}</a> <span>IPO</span><span>{status}</span>",
+        "~ipo_status1": status,
+        "~ipo_category1": category,
+        "~id": "101",
+        "~max_gmp1": "25",
+        "~gmp_percent_calc": "12.50",
+        "Sub": "2.5x",
+        "Price (₹)": "200",
+        "IPO Size": "&#8377;120.00 Cr",
+        "Lot": "75",
+        "Open": "11-Dec",
+        "Close": "15-Dec",
+        "BoA Dt": "16-Dec",
+        "Listing": "18-Dec",
+        "Updated-On": "<small>9-Dec 23:37</small>",
+        "~urlrewrite_folder_name": "/gmp/mainboard-demo-ipo/101/",
+    }
+    record.update(overrides)
+    return record
+
+
+def _page(records: list[dict[str, str]]) -> str:
+    """The provider ships its table data inside the page's Next.js data chunks."""
+    flight = '5:["$","div",null,{"rows":' + json.dumps(records) + "}]"
+    half = len(flight) // 2  # the data arrives split over several chunks
+    return "".join(
+        f"<script>self.__next_f.push([1,{json.dumps(part)}])</script>" for part in (flight[:half], flight[half:])
+    )
+
+
+IPO_PAGE = _page([
+    _record("Mainboard Demo", "U", "IPO"),
+    _record(
+        "SME Demo", "O", "SME", **{"~id": "202", "~max_gmp1": "0", "~gmp_percent_calc": "0.00", "Sub": "-",
+        "Lot": "1600", "Open": "10-Dec", "~urlrewrite_folder_name": "/gmp/sme-demo-ipo/202/"},
+    ),
+    _record("Already Listed", "LP", "IPO", **{"~id": "303"}),
+])
 
 
 class IPOServiceTests(unittest.TestCase):
     def test_extracts_mainboard_data_without_claiming_applicant_count(self) -> None:
-        listings = parse_ipo_listings(IPO_TABLE, "mainboard")
+        listings = parse_ipo_listings(IPO_PAGE, "mainboard")
 
         self.assertEqual(len(listings), 1)
         listing = listings[0]
@@ -49,10 +72,13 @@ class IPOServiceTests(unittest.TestCase):
         self.assertEqual(listing.gmp_percent, 12.5)
         self.assertEqual(listing.subscription_multiple, 2.5)
         self.assertEqual(listing.close_date, "15-Dec")
+        self.assertEqual(listing.issue_size, "₹120.00 Cr")
+        self.assertEqual(listing.updated_at, "9-Dec 23:37")
+        self.assertEqual(listing.source_url, "https://www.investorgain.com/gmp/mainboard-demo-ipo/101/")
         self.assertFalse(hasattr(listing, "applicant_count"))
 
     def test_extracts_sme_and_keeps_missing_gmp_or_subscription_unknown(self) -> None:
-        listings = parse_ipo_listings(IPO_TABLE, "sme")
+        listings = parse_ipo_listings(IPO_PAGE, "sme")
 
         self.assertEqual(len(listings), 1)
         listing = listings[0]
@@ -67,7 +93,7 @@ class IPOServiceTests(unittest.TestCase):
     def test_both_boards_share_one_download_and_survive_an_outage(self) -> None:
         with (
             patch.object(ipo_service, "_IPO_CACHE", None),
-            patch.object(ipo_service, "_download_ipo_page", return_value=IPO_TABLE) as download,
+            patch.object(ipo_service, "_download_ipo_page", return_value=IPO_PAGE) as download,
         ):
             first = get_ipo_listings("mainboard")
             self.assertEqual(len(get_ipo_listings("sme")["listings"]), 1)
@@ -85,9 +111,20 @@ class IPOServiceTests(unittest.TestCase):
         ):
             get_ipo_listings("mainboard")
 
+    def test_unannounced_price_is_unknown_not_zero(self) -> None:
+        page = _page([_record("Early Bird", "U", "IPO", **{"Price (₹)": "0", "~max_gmp1": "8", "~gmp_percent_calc": "0.00"})])
+        listing = parse_ipo_listings(page, "mainboard")[0]
+        self.assertIsNone(listing.issue_price)
+        self.assertEqual(listing.gmp, 8)
+        self.assertIsNone(listing.gmp_percent)
+
+    def test_page_without_ipo_data_is_reported(self) -> None:
+        with self.assertRaises(IPODataSourceError):
+            parse_ipo_listings("<html><body>maintenance</body></html>", "mainboard")
+
     def test_rejects_unknown_board(self) -> None:
         with self.assertRaises(ValueError):
-            parse_ipo_listings(IPO_TABLE, "all")
+            parse_ipo_listings(IPO_PAGE, "all")
 
     @patch("app.services.ipo_service.generate_json_with_model")
     def test_ai_analysis_is_structured_and_uses_a_non_advisory_prompt(self, generate) -> None:
