@@ -13,7 +13,7 @@ from app.models.holding_snapshot import HoldingSnapshot
 from app.models.home_contribution import HomeContribution
 from app.models.insurance_policy import InsurancePolicy, InsurancePremiumPayment, InsuranceSurvivalBenefit
 from app.models.investment_transaction import InvestmentTransaction
-from app.models.marriage_plan import MarriageBudgetItem, MarriagePlan
+from app.models.marriage_plan import MarriageBudgetItem, MarriageFundingSource, MarriagePlan
 from app.models.portfolio_snapshot import PortfolioSnapshot
 from app.models.research import AIResearchReport, ResearchWatchlist, ResearchWatchlistItem, SavedResearchNote
 from app.models.scheduled_payment import ScheduledPayment

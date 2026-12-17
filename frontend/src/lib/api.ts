@@ -281,12 +281,39 @@ export type MarriageBudgetItemPayload = {
   goal_priority?: 'low' | 'medium' | 'high'
 }
 
+export type FundingSourceType = 'bank_account' | 'fixed_savings' | 'holding'
+
+export type MarriageFundingSourceInput = {
+  source_type: FundingSourceType
+  source_id: number
+  mode: 'full' | 'fixed'
+  fixed_amount: string | null
+}
+
+export type MarriageFundingSource = {
+  id: number
+  source_type: FundingSourceType
+  source_id: number
+  mode: 'full' | 'fixed'
+  fixed_amount: string | number | null
+  label: string
+  live_value: string | number
+  counted_amount: string | number
+  missing: boolean
+  shared_with_goals: string[]
+}
+
 export type MarriagePlan = {
   id: number
   name: string
   wedding_date: string | null
   target_budget: string | number
+  father_contribution: string | number
+  /** Live total of the user's own funding sources. */
+  my_contribution: string | number
+  /** Father's contribution plus mine. */
   saved_amount: string | number
+  funding_sources: MarriageFundingSource[]
   guest_count: number | null
   venue_name: string | null
   city: string | null
@@ -307,7 +334,9 @@ export type MarriagePlanPayload = {
   name: string
   wedding_date: string | null
   target_budget: string
-  saved_amount: string
+  father_contribution: string
+  /** Omit to leave the sources unchanged. */
+  funding_sources?: MarriageFundingSourceInput[]
   guest_count: number | null
   venue_name: string | null
   city: string | null

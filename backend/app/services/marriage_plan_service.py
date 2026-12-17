@@ -3,8 +3,13 @@ from decimal import Decimal, ROUND_HALF_UP
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.marriage_plan import MarriageBudgetItem, MarriagePlan
-from app.schemas.marriage_plan import MarriageBudgetItemRead, MarriagePlanRead
+from app.models.bank_account import BankAccount
+from app.models.financial_goal import FinancialGoal
+from app.models.fixed_savings_account import FixedSavingsAccount
+from app.models.holding import Holding
+from app.models.marriage_plan import MarriageBudgetItem, MarriageFundingSource, MarriagePlan
+from app.schemas.marriage_plan import MarriageBudgetItemRead, MarriageFundingSourceRead, MarriagePlanRead
+from app.services.holdings_service import serialize_holding
 from app.services.financial_goals_service import serialize_financial_goal
 
 
@@ -54,9 +59,79 @@ def serialize_marriage_budget_item(
     )
 
 
-def serialize_marriage_plan(plan: MarriagePlan, db: Session | None = None) -> MarriagePlanRead:
+FUNDING_SOURCE_MODELS = {
+    "bank_account": BankAccount,
+    "fixed_savings": FixedSavingsAccount,
+    "holding": Holding,
+}
+# The financial goal source key that refers to the same kind of account.
+GOAL_SOURCE_KEYS = {"bank_account": "bank_accounts", "fixed_savings": "fixed_savings", "holding": "holdings"}
+
+
+def funding_source_exists(db: Session, source_type: str, source_id: int) -> bool:
+    return db.get(FUNDING_SOURCE_MODELS[source_type], source_id) is not None
+
+
+def _label_and_value(row: object) -> tuple[str, Decimal]:
+    if isinstance(row, BankAccount):
+        return f"{row.bank_name} · {row.account_name or row.account_type}", row.balance or Decimal("0")
+    if isinstance(row, FixedSavingsAccount):
+        return row.account_name, row.current_value or Decimal("0")
+    # Holdings are valued in INR, as on the Stocks page.
+    return f"{row.symbol} · {row.company_name}", serialize_holding(row).current_value
+
+
+def _goals_by_source(db: Session) -> dict[tuple[str, int], list[str]]:
+    goals = db.scalars(select(FinancialGoal).where(FinancialGoal.status.in_(("active", "paused")))).all()
+    shared: dict[tuple[str, int], list[str]] = {}
+    for goal in goals:
+        types = goal.linked_source_types or ([goal.linked_source_type] if goal.linked_source_type else [])
+        source_map = goal.linked_source_map or {}
+        for source_type, goal_key in GOAL_SOURCE_KEYS.items():
+            if goal_key not in types:
+                continue
+            for source_id in source_map.get(goal_key) or []:
+                if str(source_id).isdigit():
+                    shared.setdefault((source_type, int(source_id)), []).append(goal.name)
+    return shared
+
+
+def serialize_funding_sources(db: Session, plan: MarriagePlan) -> list[MarriageFundingSourceRead]:
+    sources = plan.funding_sources or []
+    shared = _goals_by_source(db) if sources else {}
+    result: list[MarriageFundingSourceRead] = []
+    for source in sources:
+        row = db.get(FUNDING_SOURCE_MODELS[source.source_type], source.source_id)
+        if row is None:
+            label, live_value = "Account no longer exists", Decimal("0")
+        else:
+            label, live_value = _label_and_value(row)
+        live_value = max(live_value, Decimal("0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        counted = live_value
+        if source.mode == "fixed":
+            counted = min(source.fixed_amount or Decimal("0"), live_value)
+        result.append(
+            MarriageFundingSourceRead(
+                id=source.id,
+                source_type=source.source_type,
+                source_id=source.source_id,
+                mode=source.mode,
+                fixed_amount=source.fixed_amount,
+                label=label,
+                live_value=live_value,
+                counted_amount=counted,
+                missing=row is None,
+                shared_with_goals=shared.get((source.source_type, source.source_id), []),
+            )
+        )
+    return result
+
+
+def serialize_marriage_plan(plan: MarriagePlan, db: Session) -> MarriagePlanRead:
     target = plan.target_budget or Decimal("0")
-    saved = plan.saved_amount or Decimal("0")
+    funding_sources = serialize_funding_sources(db, plan)
+    my_contribution = sum((source.counted_amount for source in funding_sources), Decimal("0"))
+    saved = (plan.father_contribution or Decimal("0")) + my_contribution
     remaining = max(target - saved, Decimal("0"))
     progress = (saved / target * Decimal("100")) if target > 0 else Decimal("0")
 
@@ -71,7 +146,10 @@ def serialize_marriage_plan(plan: MarriagePlan, db: Session | None = None) -> Ma
         name=plan.name,
         wedding_date=plan.wedding_date,
         target_budget=plan.target_budget,
-        saved_amount=plan.saved_amount,
+        father_contribution=plan.father_contribution,
+        my_contribution=my_contribution,
+        saved_amount=saved,
+        funding_sources=funding_sources,
         guest_count=plan.guest_count,
         venue_name=plan.venue_name,
         city=plan.city,

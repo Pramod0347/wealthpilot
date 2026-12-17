@@ -28,7 +28,7 @@ from app.models.insurance_policy import (  # noqa: F401
     InsuranceSurvivalBenefit,
 )
 from app.models.investment_transaction import InvestmentTransaction  # noqa: F401
-from app.models.marriage_plan import MarriagePlan  # noqa: F401
+from app.models.marriage_plan import MarriageBudgetItem, MarriageFundingSource, MarriagePlan  # noqa: F401
 from app.models.portfolio_snapshot import PortfolioSnapshot  # noqa: F401
 from app.models.research import AIResearchReport  # noqa: F401
 from app.models.tax_year import TaxYear  # noqa: F401

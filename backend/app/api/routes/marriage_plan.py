@@ -3,16 +3,18 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.models.financial_goal import FinancialGoal
-from app.models.marriage_plan import MarriageBudgetItem, MarriagePlan
+from app.models.marriage_plan import MarriageBudgetItem, MarriageFundingSource, MarriagePlan
 from app.schemas.marriage_plan import (
     MarriageBudgetItemCreate,
     MarriageBudgetItemRead,
     MarriageBudgetItemUpdate,
+    MarriageFundingSourceInput,
     MarriagePlanCreate,
     MarriagePlanRead,
     MarriagePlanUpdate,
 )
 from app.services.marriage_plan_service import (
+    funding_source_exists,
     get_marriage_plan,
     serialize_marriage_budget_item,
     serialize_marriage_plan,
@@ -28,6 +30,53 @@ def _validate_linked_goal(db: Session, linked_goal_id: int | None) -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Linked financial goal not found")
 
 
+def _replace_funding_sources(db: Session, plan: MarriagePlan, inputs: list[MarriageFundingSourceInput]) -> None:
+    keys = [(source.source_type, source.source_id) for source in inputs]
+    if len(set(keys)) != len(keys):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="The same account was chosen more than once.",
+        )
+    existing = {(row.source_type, row.source_id): row for row in plan.funding_sources}
+    current: list[MarriageFundingSourceInput] = []
+    for source in inputs:
+        if funding_source_exists(db, source.source_type, source.source_id):
+            current.append(source)
+        elif (source.source_type, source.source_id) not in existing:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="A chosen account no longer exists. Reload the page and pick again.",
+            )
+        # An already linked account deleted since the page loaded is dropped quietly,
+        # otherwise the plan could never be saved again.
+
+    # Update matching rows in place: deleting and re-inserting the same account in one
+    # flush would hit the unique constraint, because inserts are flushed first.
+    kept: list[MarriageFundingSource] = []
+    for source in current:
+        row = existing.get((source.source_type, source.source_id)) or MarriageFundingSource(
+            source_type=source.source_type, source_id=source.source_id
+        )
+        row.mode = source.mode
+        row.fixed_amount = source.fixed_amount if source.mode == "fixed" else None
+        kept.append(row)
+    plan.funding_sources = kept
+
+
+def _save_plan(db: Session, plan: MarriagePlan, sources: list[MarriageFundingSourceInput] | None) -> MarriagePlanRead:
+    """Save the plan fields and its funding sources together, or neither."""
+    try:
+        db.add(plan)
+        if sources is not None:
+            _replace_funding_sources(db, plan, sources)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(plan)
+    return serialize_marriage_plan(plan, db=db)
+
+
 @router.get("", response_model=MarriagePlanRead | None)
 def read_marriage_plan(db: Session = Depends(get_db)) -> MarriagePlanRead | None:
     plan = get_marriage_plan(db)
@@ -39,11 +88,8 @@ def create_marriage_plan(payload: MarriagePlanCreate, db: Session = Depends(get_
     existing = get_marriage_plan(db)
     if existing is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A marriage plan already exists.")
-    plan = MarriagePlan(**payload.model_dump(exclude_none=True))
-    db.add(plan)
-    db.commit()
-    db.refresh(plan)
-    return serialize_marriage_plan(plan, db=db)
+    plan = MarriagePlan(**payload.model_dump(exclude_none=True, exclude={"funding_sources"}))
+    return _save_plan(db, plan, payload.funding_sources)
 
 
 @router.patch("", response_model=MarriagePlanRead)
@@ -51,11 +97,9 @@ def update_marriage_plan(payload: MarriagePlanUpdate, db: Session = Depends(get_
     plan = get_marriage_plan(db)
     if plan is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Marriage plan not found")
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    for field, value in payload.model_dump(exclude_unset=True, exclude={"funding_sources"}).items():
         setattr(plan, field, value)
-    db.commit()
-    db.refresh(plan)
-    return serialize_marriage_plan(plan, db=db)
+    return _save_plan(db, plan, payload.funding_sources)
 
 
 def _create_goal_for_budget_item(

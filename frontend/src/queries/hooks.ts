@@ -103,6 +103,8 @@ export function useLiveHoldingPrices() {
       if (result.updated_count > 0 || result.market_open) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.holdings })
         void queryClient.invalidateQueries({ queryKey: queryKeys.dashboardSummary })
+        // Its "my contribution" counts linked holdings at their live value.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.marriagePlan })
       }
       return result
     },
@@ -183,6 +185,8 @@ export function useMarriagePlanQuery() {
   return useQuery({
     queryKey: queryKeys.marriagePlan,
     queryFn: ({ signal }) => getMarriagePlan(signal),
+    // Linked account balances may have been edited on other pages.
+    staleTime: 0,
   })
 }
 

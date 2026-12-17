@@ -50,7 +50,7 @@ class MarriageAndPolicyTests(unittest.TestCase):
                 name="Our Wedding",
                 wedding_date=date(2027, 2, 14),
                 target_budget=Decimal("1200000"),
-                saved_amount=Decimal("300000"),
+                father_contribution=Decimal("300000"),
                 guest_count=250,
                 status="planning",
             )
@@ -58,7 +58,7 @@ class MarriageAndPolicyTests(unittest.TestCase):
             db.commit()
             db.refresh(plan)
 
-            read = serialize_marriage_plan(plan)
+            read = serialize_marriage_plan(plan, db=db)
             self.assertEqual(read.remaining_budget, Decimal("900000"))
             self.assertEqual(read.progress_pct, Decimal("25"))
 
@@ -264,7 +264,7 @@ class MarriageAndPolicyTests(unittest.TestCase):
             plan = MarriagePlan(
                 name="Our Marriage",
                 target_budget=Decimal("3000000"),
-                saved_amount=Decimal("1500000"),
+                father_contribution=Decimal("1500000"),
                 guest_count=1000,
                 status="planning",
             )
@@ -334,7 +334,7 @@ class MarriageAndPolicyTests(unittest.TestCase):
                 name="Our Marriage",
                 wedding_date=date(2027, 12, 10),
                 target_budget=Decimal("3000000"),
-                saved_amount=Decimal("1500000"),
+                father_contribution=Decimal("1500000"),
                 status="planning",
             )
             db.add(plan)

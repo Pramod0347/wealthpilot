@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -18,7 +18,8 @@ class MarriagePlan(Base):
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     wedding_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     target_budget: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
-    saved_amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=0, server_default="0")
+    # The rest of the saved amount comes live from the user's own funding sources.
+    father_contribution: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False, default=0, server_default="0")
     guest_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     venue_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -38,6 +39,13 @@ class MarriagePlan(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
         order_by="MarriageBudgetItem.allocated_amount.desc(), MarriageBudgetItem.id.asc()",
+    )
+    funding_sources: Mapped[list["MarriageFundingSource"]] = relationship(
+        "MarriageFundingSource",
+        back_populates="marriage_plan",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="MarriageFundingSource.id",
     )
 
 
@@ -73,3 +81,28 @@ class MarriageBudgetItem(Base):
 
     marriage_plan: Mapped[MarriagePlan] = relationship("MarriagePlan", back_populates="budget_items")
     linked_goal: Mapped["FinancialGoal | None"] = relationship("FinancialGoal", lazy="selectin")
+
+
+class MarriageFundingSource(Base):
+    """An account of the user's whose value counts towards the wedding.
+
+    source_id points at bank_accounts, fixed_savings_accounts or holdings depending on
+    source_type, so it has no foreign key: a deleted account simply counts as zero.
+    """
+
+    __tablename__ = "marriage_funding_sources"
+    __table_args__ = (
+        UniqueConstraint("marriage_plan_id", "source_type", "source_id", name="uq_marriage_funding_sources_source"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    marriage_plan_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("marriage_plans.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    source_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    mode: Mapped[str] = mapped_column(String(8), nullable=False, default="full", server_default="full")
+    fixed_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    marriage_plan: Mapped[MarriagePlan] = relationship("MarriagePlan", back_populates="funding_sources")

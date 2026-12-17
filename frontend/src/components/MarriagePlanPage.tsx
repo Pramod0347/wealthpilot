@@ -13,15 +13,17 @@ import {
   type MarriageBudgetItem,
   type MarriageBudgetItemPayload,
   type MarriageBudgetStatus,
+  type MarriagePlan,
   type MarriagePlanPayload,
   type MarriagePlanStatus,
 } from '../lib/api'
 import { formatINR } from '../lib/format'
-import { useFinancialGoalsQuery, useMarriagePlanQuery } from '../queries/hooks'
+import { useFinancialGoalsQuery, useLiveHoldingPrices, useMarriagePlanQuery } from '../queries/hooks'
 import { queryKeys } from '../queries/queryKeys'
 import { primaryButtonClass, secondaryButtonClass } from '../styles/buttonStyles'
 import { Icon } from './Icon'
 import PrivateValue from './ui/PrivateValue'
+import FundingSourcesPicker from './marriage/FundingSourcesPicker'
 
 // ─── Design Tokens ────────────────────────────────────────────────────────────
 const LABEL = 'text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500'
@@ -39,7 +41,8 @@ const emptyPlanForm: MarriagePlanPayload = {
   name: 'Our Marriage',
   wedding_date: '',
   target_budget: '',
-  saved_amount: '',
+  father_contribution: '',
+  funding_sources: [],
   guest_count: null,
   venue_name: '',
   city: '',
@@ -171,8 +174,85 @@ function FormField({ label, children }: { label: string; children: ReactNode }) 
   )
 }
 
+function FundingCard({ plan }: { plan: MarriagePlan }) {
+  const father = toNumber(plan.father_contribution)
+  const mine = toNumber(plan.my_contribution)
+  return (
+    <div className={CARD_CONTAINER}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-100 pb-4 dark:border-slate-800">
+        <div className={LABEL}>Funding · who pays</div>
+        <div className="font-mono text-sm font-bold text-slate-900 dark:text-white">
+          <PrivateValue value={formatMoney(father + mine)} mask="••••" hideColor />
+          <span className="ml-1 font-sans text-xs font-normal text-slate-400">
+            of <PrivateValue value={formatMoney(toNumber(plan.target_budget))} mask="••••" hideColor />
+          </span>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
+        <div className={INNER_TILE}>
+          <div className={LABEL}>Father</div>
+          <div className="mt-2 font-mono text-xl font-bold text-slate-900 dark:text-white">
+            <PrivateValue value={formatMoney(father)} mask="••••" hideColor />
+          </div>
+          <p className="mt-1 text-[11px] text-slate-400">Entered by you</p>
+        </div>
+        <div className={INNER_TILE}>
+          <div className="flex items-center justify-between">
+            <div className={LABEL}>Me</div>
+            <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">Live</span>
+          </div>
+          <div className="mt-2 font-mono text-xl font-bold text-slate-900 dark:text-white">
+            <PrivateValue value={formatMoney(mine)} mask="••••" hideColor />
+          </div>
+          {plan.funding_sources.length === 0 ? (
+            <p className="mt-1 text-[11px] text-slate-400">No accounts linked yet. Edit the plan to pick them.</p>
+          ) : (
+            <ul className="mt-3 space-y-2">
+              {plan.funding_sources.map((source) => {
+                const counted = toNumber(source.counted_amount)
+                const live = toNumber(source.live_value)
+                return (
+                  <li key={source.id} className="text-xs">
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className={source.missing ? 'text-rose-500' : 'truncate text-slate-600 dark:text-slate-300'}>
+                        {source.label}
+                      </span>
+                      <span className="shrink-0 font-mono font-semibold text-slate-900 dark:text-white">
+                        <PrivateValue value={formatMoney(counted)} mask="••••" hideColor />
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      {source.missing ? (
+                        'This account no longer exists, so it counts as ₹0.'
+                      ) : source.mode === 'fixed' || counted < live ? (
+                        <>
+                          Part: <PrivateValue value={formatMoney(counted)} mask="••••" hideColor /> of{' '}
+                          <PrivateValue value={formatMoney(live)} mask="••••" hideColor />
+                        </>
+                      ) : (
+                        'Full balance'
+                      )}
+                    </div>
+                    {source.shared_with_goals.length > 0 ? (
+                      <div className="text-[11px] text-amber-600 dark:text-amber-400">
+                        Also counted in goal: {source.shared_with_goals.join(', ')}
+                      </div>
+                    ) : null}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export default function MarriagePlanPage() {
   const queryClient = useQueryClient()
+  // Stock-backed funding sources follow live prices.
+  useLiveHoldingPrices()
   const { data: plan, isLoading, error: loadError } = useMarriagePlanQuery()
   const { data: goals = [] } = useFinancialGoalsQuery()
 
@@ -209,7 +289,13 @@ export default function MarriagePlanPage() {
         name: plan.name,
         wedding_date: plan.wedding_date ?? '',
         target_budget: String(plan.target_budget),
-        saved_amount: String(plan.saved_amount),
+        father_contribution: String(plan.father_contribution),
+        funding_sources: plan.funding_sources.map((source) => ({
+          source_type: source.source_type,
+          source_id: source.source_id,
+          mode: source.mode,
+          fixed_amount: source.fixed_amount === null ? null : String(source.fixed_amount),
+        })),
         guest_count: plan.guest_count,
         venue_name: plan.venue_name ?? '',
         city: plan.city ?? '',
@@ -337,7 +423,14 @@ export default function MarriagePlanPage() {
         name: form.name.trim(),
         wedding_date: form.wedding_date || null,
         target_budget: form.target_budget.trim() || '0',
-        saved_amount: form.saved_amount.trim() || '0',
+        father_contribution: form.father_contribution.trim() || '0',
+        // Accounts deleted since the plan was saved can't be saved again.
+        funding_sources: (form.funding_sources ?? []).filter(
+          (source) =>
+            !plan?.funding_sources.some(
+              (saved) => saved.missing && saved.source_type === source.source_type && saved.source_id === source.source_id,
+            ),
+        ),
         guest_count: form.guest_count ? Number(form.guest_count) : null,
         venue_name: form.venue_name?.trim() || null,
         city: form.city?.trim() || null,
@@ -855,6 +948,9 @@ export default function MarriagePlanPage() {
             </div>
           </div>
 
+          {/* ── FUNDING: WHO PAYS ── */}
+          <FundingCard plan={plan} />
+
           {/* ── ROW 2: BUDGET SEGREGATION EXPLORER ── */}
           <div className={CARD_CONTAINER}>
             <div className="flex flex-col gap-4 border-b border-slate-100 pb-5 dark:border-slate-800 lg:flex-row lg:items-center lg:justify-between">
@@ -1237,8 +1333,8 @@ export default function MarriagePlanPage() {
             <FormField label="Target Budget (₹)">
               <input type="number" min="0" step="0.01" value={form.target_budget} onChange={(e) => setForm({ ...form, target_budget: e.target.value })} className={INPUT_CLASS} required />
             </FormField>
-            <FormField label="Saved So Far (₹)">
-              <input type="number" min="0" step="0.01" value={form.saved_amount} onChange={(e) => setForm({ ...form, saved_amount: e.target.value })} className={INPUT_CLASS} required />
+            <FormField label="Father's contribution (₹)">
+              <input type="number" min="0" step="0.01" value={form.father_contribution} onChange={(e) => setForm({ ...form, father_contribution: e.target.value })} className={INPUT_CLASS} />
             </FormField>
             <FormField label="Guest Count">
               <input type="number" min="0" value={form.guest_count ?? ''} onChange={(e) => setForm({ ...form, guest_count: e.target.value ? Number(e.target.value) : null })} className={INPUT_CLASS} />
@@ -1257,6 +1353,14 @@ export default function MarriagePlanPage() {
             <FormField label="City">
               <input value={form.city ?? ''} onChange={(e) => setForm({ ...form, city: e.target.value })} className={INPUT_CLASS} />
             </FormField>
+            <div className="sm:col-span-2">
+              <div className="mb-1 text-xs font-semibold text-slate-700 dark:text-slate-300">My money for the wedding</div>
+              <p className="mb-3 text-[11px] text-slate-400">Pick your accounts. Their live value is added to your father's contribution.</p>
+              <FundingSourcesPicker
+                value={form.funding_sources ?? []}
+                onChange={(funding_sources) => setForm({ ...form, funding_sources })}
+              />
+            </div>
             <div className="sm:col-span-2">
               <FormField label="Notes">
                 <textarea rows={3} value={form.notes ?? ''} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={INPUT_CLASS} />
@@ -1352,9 +1456,18 @@ export default function MarriagePlanPage() {
                     <FormField label="Target Budget (₹)">
                       <input type="number" min="0" step="0.01" value={form.target_budget} onChange={(e) => setForm({ ...form, target_budget: e.target.value })} className={[INPUT_CLASS, 'font-semibold'].join(' ')} required />
                     </FormField>
-                    <FormField label="Saved So Far (₹)">
-                      <input type="number" min="0" step="0.01" value={form.saved_amount} onChange={(e) => setForm({ ...form, saved_amount: e.target.value })} className={INPUT_CLASS} required />
+                    <FormField label="Father's contribution (₹)">
+                      <input type="number" min="0" step="0.01" value={form.father_contribution} onChange={(e) => setForm({ ...form, father_contribution: e.target.value })} className={INPUT_CLASS} />
                     </FormField>
+                  </div>
+                  <div>
+                    <div className="mb-1 text-xs font-semibold text-slate-700 dark:text-slate-300">My money for the wedding</div>
+                    <p className="mb-3 text-[11px] text-slate-400">Pick your accounts. Their live value is added to your father's contribution.</p>
+                    <FundingSourcesPicker
+                      value={form.funding_sources ?? []}
+                      onChange={(funding_sources) => setForm({ ...form, funding_sources })}
+                saved={plan?.funding_sources}
+                    />
                   </div>
                 </div>
 
