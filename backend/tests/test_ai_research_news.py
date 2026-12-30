@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from app.schemas.research import AIResearchSource
 from app.services import ai_research_service as svc
+from app.services.research_service import _rating_from_mean
 
 RSS = b"""<?xml version="1.0"?><rss><channel>
 <item><title>CDSL Q2 results: Net profit jumps 24% - The Economic Times</title><source>The Economic Times</source>
@@ -59,7 +60,7 @@ class AIResearchNewsTests(unittest.TestCase):
                 {"broker": "Jefferies", "call": "sell", "target_price": None, "source_id": "n1"},
                 {"broker": "Kotak", "call": "buy", "target_price": None, "source_id": "n9"},
             ],
-            "bull_points": ["a", "b", "c", "d"],
+            "bull_points": [{"text": t, "source_ids": ["fundamentals"]} for t in "abcd"] + ["unsourced"],
             "bear_points": [],
         }
         content = svc._clean_content(raw, headlines)
@@ -72,10 +73,10 @@ class AIResearchNewsTests(unittest.TestCase):
         self.assertEqual(len(content.bull_points), 3)
 
     def test_rating_from_mean(self) -> None:
-        self.assertEqual(svc._rating_from_mean(1.2), "strong buy")
-        self.assertEqual(svc._rating_from_mean(2.1), "buy")
-        self.assertEqual(svc._rating_from_mean(2.8), "hold")
-        self.assertIsNone(svc._rating_from_mean(None))
+        self.assertEqual(_rating_from_mean(1.2), "strong buy")
+        self.assertEqual(_rating_from_mean(2.1), "buy")
+        self.assertEqual(_rating_from_mean(2.8), "hold")
+        self.assertIsNone(_rating_from_mean(None))
 
 
 if __name__ == "__main__":

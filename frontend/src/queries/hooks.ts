@@ -38,6 +38,7 @@ import {
   getMonthlyCashflowReport,
   getNetWorthSnapshotsReport,
   getPortfolioIntelligence,
+  getDayChange,
   getPortfolioPerformance,
   getTaxYears,
   getCreditCardBillPaymentsReport,
@@ -48,7 +49,9 @@ import {
   getResearchIPOs,
   getMarketNewsFeed,
   getCompanyResearchBundle,
+  generateAIResearchReport,
   getAIResearchReports,
+  getCompanyPeers,
   getCompanyOverview,
   getCompanyFinancialRatios,
   getCompanyFundamentals,
@@ -59,6 +62,7 @@ import {
   getSavedResearchNotes,
 } from '../lib/api'
 import { queryKeys } from './queryKeys'
+import { istDay } from '../lib/researchLabels'
 import type { CreditCardBill, IPOBoard, PortfolioRange } from '../lib/api'
 
 export function useAuthMeQuery(enabled = true) {
@@ -143,6 +147,14 @@ export function usePortfolioPerformanceQuery(range: PortfolioRange) {
   return useQuery({
     queryKey: queryKeys.portfolioPerformance(range),
     queryFn: ({ signal }) => getPortfolioPerformance(range, signal),
+  })
+}
+
+export function useDayChangeQuery() {
+  return useQuery({
+    queryKey: queryKeys.dayChange,
+    queryFn: ({ signal }) => getDayChange(signal),
+    refetchInterval: 60 * 1000,
   })
 }
 
@@ -468,6 +480,32 @@ export function useAIResearchReportsQuery(symbol: string, enabled = true) {
     queryKey: queryKeys.aiResearchReports(symbol),
     queryFn: ({ signal }) => getAIResearchReports(symbol, signal),
     staleTime: 30 * 1000,
+    enabled: enabled && Boolean(symbol),
+  })
+}
+
+/** Today's AI report, made on first open. The server makes at most one a day, and a failure
+ * stays failed until the user presses Try again, so this never retries by itself. */
+export function useTodayAIReportQuery(symbol: string, enabled = true) {
+  const day = istDay()
+  return useQuery({
+    queryKey: queryKeys.aiReportToday(symbol, day),
+    queryFn: () => generateAIResearchReport(symbol),
+    staleTime: Infinity,
+    gcTime: Infinity,
+    retry: false,
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    enabled: enabled && Boolean(symbol),
+  })
+}
+
+export function useCompanyPeersQuery(symbol: string, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.researchPeers(symbol),
+    queryFn: ({ signal }) => getCompanyPeers(symbol, signal),
+    staleTime: 60 * 60 * 1000,
     enabled: enabled && Boolean(symbol),
   })
 }

@@ -12,6 +12,7 @@ from time import monotonic
 from urllib.error import URLError
 from urllib.request import Request, urlopen
 
+from app.services.quote_change import closes_by_day, has_gap, last_change
 from app.schemas.market import MarketOverviewItem
 
 TROY_OUNCE_IN_GRAMS = 31.1034768
@@ -319,6 +320,19 @@ def get_latest_usd_to_inr_rate() -> Decimal:
     return Decimal(str(rate))
 
 
+def _index_change(ticker: object, history: object) -> tuple[float | None, float | None]:
+    """Day change for an index, filling a day missing from the daily data from 15-minute data."""
+    daily = closes_by_day(history)
+    if not has_gap(daily):
+        return _extract_change(history)
+    try:
+        intraday = closes_by_day(ticker.history(period="5d", interval="15m", auto_adjust=False))
+    except Exception:
+        intraday = None
+    latest = last_change(daily, intraday)
+    return (latest.change, latest.change_pct) if latest else (None, None)
+
+
 def fetch_market_overview() -> list[MarketOverviewItem]:
     now = datetime.now(timezone.utc)
 
@@ -349,7 +363,9 @@ def fetch_market_overview() -> list[MarketOverviewItem]:
             ticker = yf.Ticker(config.symbol)
             history = ticker.history(period="5d", interval="1d", auto_adjust=False)
             price, last_updated = _extract_last_price_and_timestamp(history)
-            change, change_pct = _extract_change(history)
+            change, change_pct = (
+                _index_change(ticker, history) if config.symbol.startswith("^") else _extract_change(history)
+            )
 
             if price is None:
                 fast_info = getattr(ticker, "fast_info", None)

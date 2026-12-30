@@ -8,7 +8,12 @@ from app.models.financial_goal import FinancialGoal
 from app.models.fixed_savings_account import FixedSavingsAccount
 from app.models.holding import Holding
 from app.models.marriage_plan import MarriageBudgetItem, MarriageFundingSource, MarriagePlan
-from app.schemas.marriage_plan import MarriageBudgetItemRead, MarriageFundingSourceRead, MarriagePlanRead
+from app.schemas.marriage_plan import (
+    BUILT_IN_CATEGORIES,
+    MarriageBudgetItemRead,
+    MarriageFundingSourceRead,
+    MarriagePlanRead,
+)
 from app.services.holdings_service import serialize_holding
 from app.services.financial_goals_service import serialize_financial_goal
 
@@ -162,9 +167,15 @@ def serialize_marriage_plan(plan: MarriagePlan, db: Session) -> MarriagePlanRead
         allocation_pct=allocation_pct,
         spent_total=spent_total,
         budget_items=items,
+        custom_categories=plan.custom_categories or [],
+        hidden_categories=plan.hidden_categories or [],
         created_at=plan.created_at,
         updated_at=plan.updated_at,
     )
+
+
+def is_known_category(plan: MarriagePlan, category: str) -> bool:
+    return category in BUILT_IN_CATEGORIES or any(own["key"] == category for own in plan.custom_categories or [])
 
 
 def get_marriage_plan(db: Session) -> MarriagePlan | None:

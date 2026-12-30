@@ -78,9 +78,10 @@ class CompanyOverview(BaseModel):
     volume: float | None = None
     avg_volume: float | None = None
     market_cap: float | None = None
-    price_source: str = "NSE (National Stock Exchange of India via Yahoo Finance)"
+    price_source: str = "Yahoo Finance"
     last_updated: str | None = None
     data_freshness_status: str = "Live / Latest Quote"
+    symbol_found: bool = True
 
 
 class PeerComparisonItem(BaseModel):
@@ -99,6 +100,8 @@ class PeerComparisonItem(BaseModel):
 
 class FinancialStatementRow(BaseModel):
     period: str
+    period_end: str | None = None  # YYYY-MM-DD
+    is_old: bool = False
     revenue: float | None = None
     operating_income: float | None = None
     net_income: float | None = None
@@ -111,7 +114,7 @@ class CompanyFundamentals(BaseModel):
     symbol: str
     currency: str = "INR"
     reporting_period: str | None = None
-    source: str = "Exchange Disclosures via Yahoo Finance"
+    source: str = "Yahoo Finance"
     last_updated: str | None = None
     data_quality_notes: list[str] = []
 
@@ -155,10 +158,15 @@ class CompanyFundamentals(BaseModel):
     eps_forward: float | None = None
     beta: float | None = None
 
-    # Multi-period Statements & Peers
+    # How recent the figures are
+    results_to: str | None = None  # newest quarter covered, e.g. "Sep 2026"
+    growth_as_of: str | None = None  # quarter end the growth figures belong to
+    growth_is_old: bool = True  # also true when they can't be dated
+    ratios_not_used_for: Literal["banks", "etfs"] | None = None
+
+    # Multi-period Statements
     annual_statements: list[FinancialStatementRow] = []
     quarterly_statements: list[FinancialStatementRow] = []
-    peers: list[PeerComparisonItem] = []
 
 
 # Alias for backward-compatibility
@@ -196,30 +204,28 @@ class CompanyTechnicals(BaseModel):
 
 
 class ValuationScenario(BaseModel):
-    scenario: str  # "Conservative", "Base Case", "Optimistic"
-    target_pe: float
+    scenario: str  # "Low target", "Average target", "High target"
     target_price: float
     implied_upside_pct: float
-    description: str
 
 
 class CompanyValuationScenarios(BaseModel):
     symbol: str
     current_price: float | None = None
     pe_trailing: float | None = None
-    pe_historical_median: float | None = None
     price_to_book: float | None = None
     eps_trailing: float | None = None
     graham_number: float | None = None
     scenarios: list[ValuationScenario] = []
-    calculation_notes: str | None = None
+    analysts_count: int | None = None
+    scenarios_note: str | None = None  # why there are no scenarios
     last_updated: str | None = None
 
 
 class RiskIndicator(BaseModel):
     name: str
     category: str  # "Volatility", "Leverage", "Liquidity", "Earnings"
-    status: str  # "LOW", "MODERATE", "HIGH"
+    status: str  # "LOW", "MODERATE", "HIGH", "NOT_AVAILABLE", "NOT_USED"
     value_display: str
     explanation: str
 
@@ -231,9 +237,9 @@ class CompanyRisk(BaseModel):
     beta: float | None = None
     debt_to_equity: float | None = None
     current_ratio: float | None = None
-    leverage_risk: str = "Moderate"
-    liquidity_risk: str = "Moderate"
-    overall_risk_rating: str = "Moderate Risk"
+    leverage_risk: str = "Not available"
+    liquidity_risk: str = "Not available"
+    overall_risk_rating: str = "Not enough data"
     risk_indicators: list[RiskIndicator] = []
     last_updated: str | None = None
 
@@ -344,6 +350,22 @@ class AIResearchPoint(BaseModel):
     source_ids: list[str] = Field(default_factory=list, max_length=4)
 
 
+class AIResearchClaim(BaseModel):
+    """A one-line strength, risk or thing to watch, with where it came from."""
+
+    text: str = Field(min_length=1, max_length=240)
+    source_ids: list[str] = Field(default_factory=list, max_length=4)
+
+
+class AISectionNotes(BaseModel):
+    """One plain-English line for each set of figures. None when the AI had nothing sound to say."""
+
+    valuation: str | None = Field(default=None, max_length=300)
+    health: str | None = Field(default=None, max_length=300)
+    risk: str | None = Field(default=None, max_length=300)
+    chart: str | None = Field(default=None, max_length=300)
+
+
 class AIAnalystCall(BaseModel):
     """A brokerage/analyst call found in a cited headline."""
 
@@ -359,8 +381,12 @@ class AIResearchContent(BaseModel):
     performance: list[AIResearchPoint] = Field(default_factory=list, max_length=3)
     news: list[AIResearchPoint] = Field(default_factory=list, max_length=4)
     analyst_calls: list[AIAnalystCall] = Field(default_factory=list, max_length=6)
-    bull_points: list[str] = Field(default_factory=list, max_length=3)
-    bear_points: list[str] = Field(default_factory=list, max_length=3)
+    # Reports saved before Dec 2026 have plain strings here and none of the fields below.
+    bull_points: list[str | AIResearchClaim] = Field(default_factory=list, max_length=3)
+    bear_points: list[str | AIResearchClaim] = Field(default_factory=list, max_length=3)
+    summary: str | None = Field(default=None, max_length=800)
+    watch_next: list[AIResearchClaim] = Field(default_factory=list, max_length=3)
+    section_notes: AISectionNotes = Field(default_factory=AISectionNotes)
 
 
 class AIResearchSource(BaseModel):
@@ -383,6 +409,13 @@ class AnalystConsensus(BaseModel):
     upside_pct: float | None = None
 
 
+class AIResearchChanges(BaseModel):
+    """Worked out by the app, not the AI."""
+
+    since: str  # e.g. "18 Dec 2026"
+    items: list[str] = []
+
+
 class AIResearchReportRead(BaseModel):
     id: int
     symbol: str
@@ -395,6 +428,10 @@ class AIResearchReportRead(BaseModel):
     evidence_sources: list[AIResearchSource]
     consensus: AnalystConsensus | None = None
     report: AIResearchContent
+    data_gaps: list[str] = []
+    changes: AIResearchChanges | None = None
+    headline_count: int = 0
+    results_to: str | None = None
     cached: bool = False
     model_config = ConfigDict(from_attributes=True)
 

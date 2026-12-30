@@ -27,6 +27,7 @@ import {
   formatSignedPct,
   getTrendClass,
 } from '../lib/format'
+import { todayISO } from '../lib/today'
 import { usePrivacyMode } from '../context/PrivacyContext'
 import {
   useHoldingsAnalyticsQuery,
@@ -174,7 +175,7 @@ const defaultTransactionForm: InvestmentTransactionPayload = {
   fees: '0',
   taxes: '0',
   exchange_rate: '1',
-  transaction_date: new Date().toISOString().slice(0, 10),
+  transaction_date: todayISO(),
   notes: null,
 }
 
@@ -902,7 +903,7 @@ export default function StocksPage() {
       current_price: String(holding.current_price),
       sector: holding.sector ?? '',
       notes: holding.notes ?? '',
-      as_of_date: holding.as_of_date,
+      as_of_date: todayISO(),
       tags: holding.tags ?? '',
       price_source: holding.price_source,
       status: holding.status,
@@ -1068,6 +1069,7 @@ export default function StocksPage() {
           }
         : {
             ...defaultTransactionForm,
+            transaction_date: todayISO(),
             transaction_type: type,
             transaction_mode: holding.asset_type === 'mutual_fund' ? 'SIP' : 'One Time',
             price_per_unit: String(holding.current_price),
@@ -2754,6 +2756,16 @@ export default function StocksPage() {
                   }
                   className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                 />
+                {/* Never changed on its own: the trade date sets the holding period and tax. */}
+                {editingTransactionId !== null && transactionForm.transaction_date !== todayISO() ? (
+                  <button
+                    type="button"
+                    onClick={() => setTransactionForm((current) => ({ ...current, transaction_date: todayISO() }))}
+                    className="mt-1.5 text-xs font-semibold text-teal-600 hover:underline dark:text-teal-400"
+                  >
+                    Use today
+                  </button>
+                ) : null}
               </FormField>
             </div>
 

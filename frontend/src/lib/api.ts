@@ -235,19 +235,9 @@ export type FixedSavingsAccountPayload = {
 }
 
 export type MarriagePlanStatus = 'planning' | 'confirmed' | 'completed' | 'cancelled'
-export type MarriageBudgetCategory =
-  | 'venue'
-  | 'catering'
-  | 'gold_jewelry'
-  | 'outfits'
-  | 'photography'
-  | 'decor'
-  | 'entertainment'
-  | 'gifts_favors'
-  | 'travel_stay'
-  | 'honeymoon'
-  | 'rituals'
-  | 'other'
+/** A built-in key from lib/marriageBudget.ts, or the key of one of the plan's own categories. */
+export type MarriageBudgetCategory = string
+export type MarriageCustomCategory = { key: string; label: string; group: 'event' | 'after' }
 export type MarriageBudgetStatus = 'planned' | 'booked' | 'partial' | 'paid'
 
 export type MarriageBudgetItem = {
@@ -326,6 +316,8 @@ export type MarriagePlan = {
   allocation_pct: string | number
   spent_total: string | number
   budget_items: MarriageBudgetItem[]
+  custom_categories: MarriageCustomCategory[]
+  hidden_categories: string[]
   created_at: string
   updated_at: string
 }
@@ -342,6 +334,9 @@ export type MarriagePlanPayload = {
   city: string | null
   status: MarriagePlanStatus
   notes: string | null
+  /** Omit either to leave it unchanged. */
+  custom_categories?: MarriageCustomCategory[]
+  hidden_categories?: string[]
 }
 
 export type InsurancePolicyType = 'term' | 'endowment' | 'ulip' | 'whole_life' | 'money_back' | 'health' | 'general' | 'other'
@@ -472,6 +467,20 @@ export type DashboardSummary = {
   overall_card_utilization: string | number
   due_soon_count: number
   overdue_count: number
+  cashflow_metrics?: {
+    current_month: string | null
+    current: AnalyticsMetricWindow
+    average: AnalyticsMetricWindow & { months_count: number }
+  }
+  allocations?: Array<{
+    asset_type: string
+    label: string
+    amount: string | number
+    percentage: string | number
+    items: WealthBucketItem[]
+  }>
+  goals_summary?: FinancialGoalSummary
+  top_goals?: FinancialGoal[]
 }
 
 export type Holding = {
@@ -884,10 +893,13 @@ export type CompanyOverview = {
   avg_volume: number | null
   market_cap: number | null
   last_updated: string | null
+  symbol_found: boolean
 }
 
 export type FinancialStatementRow = {
   period: string
+  period_end: string | null
+  is_old: boolean
   revenue?: number | null
   operating_income?: number | null
   net_income?: number | null
@@ -898,12 +910,13 @@ export type FinancialStatementRow = {
 
 export type PeerComparisonItem = {
   symbol: string
+  display_symbol: string
   name: string
+  current_price: number | null
   pe_trailing: number | null
   price_to_book: number | null
   roe: number | null
   market_cap_cr: number | null
-  dividend_yield: number | null
 }
 
 export type CompanyFundamentals = {
@@ -947,38 +960,37 @@ export type CompanyFundamentals = {
   beta: number | null
   annual_statements: FinancialStatementRow[]
   quarterly_statements: FinancialStatementRow[]
-  peers: PeerComparisonItem[]
-}
-
-export type MovingAverageStat = {
-  period_days: number
-  value: number | null
-  distance_pct: number | null
-  status: string
+  results_to: string | null
+  growth_as_of: string | null
+  growth_is_old: boolean
+  ratios_not_used_for: 'banks' | 'etfs' | null
 }
 
 export type CompanyTechnicals = {
   symbol: string
-  current_price: number | null
-  sma_20: MovingAverageStat | null
-  sma_50: MovingAverageStat | null
-  sma_200: MovingAverageStat | null
+  price: number | null
+  sma_20: number | null
+  sma_50: number | null
+  sma_200: number | null
+  price_vs_sma20_pct: number | null
+  price_vs_sma50_pct: number | null
+  price_vs_sma200_pct: number | null
   rsi_14: number | null
-  rsi_condition: string | null
-  macd_line: number | null
+  rsi_condition: string
+  macd: number | null
   macd_signal: number | null
-  macd_hist: number | null
-  macd_status: string | null
-  volume_20d_avg: number | null
-  volume_latest: number | null
+  macd_histogram: number | null
+  macd_trend: string
+  avg_volume_20d: number | null
+  volume: number | null
   volume_ratio: number | null
   pivot_point: number | null
   support_1: number | null
   support_2: number | null
   resistance_1: number | null
   resistance_2: number | null
-  trend_short_term: string | null
-  trend_long_term: string | null
+  trend_short_term: string
+  trend_long_term: string
   last_updated: string | null
 }
 
@@ -1006,22 +1018,20 @@ export type CompanyRisk = {
 
 export type ValuationScenario = {
   scenario: string
-  target_pe: number
   target_price: number
   implied_upside_pct: number
-  description: string
 }
 
 export type CompanyValuationScenarios = {
   symbol: string
   current_price: number | null
-  trailing_pe: number | null
-  trailing_eps: number | null
+  pe_trailing: number | null
+  eps_trailing: number | null
   price_to_book: number | null
-  book_value: number | null
   graham_number: number | null
   scenarios: ValuationScenario[]
-  peers: PeerComparisonItem[]
+  analysts_count: number | null
+  scenarios_note: string | null
   last_updated: string | null
 }
 
@@ -1044,6 +1054,11 @@ export type AIResearchPoint = {
   source_ids: string[]
 }
 
+export type AIResearchClaim = {
+  text: string
+  source_ids: string[]
+}
+
 export type AIAnalystCall = {
   broker: string
   call: 'buy' | 'hold' | 'sell'
@@ -1057,8 +1072,17 @@ export type AIResearchContent = {
   performance: AIResearchPoint[]
   news: AIResearchPoint[]
   analyst_calls: AIAnalystCall[]
-  bull_points: string[]
-  bear_points: string[]
+  // Reports saved before the AI summary existed have plain text here and no summary.
+  bull_points: (string | AIResearchClaim)[]
+  bear_points: (string | AIResearchClaim)[]
+  summary: string | null
+  watch_next: AIResearchClaim[]
+  section_notes: {
+    valuation: string | null
+    health: string | null
+    risk: string | null
+    chart: string | null
+  }
 }
 
 export type AIResearchSource = {
@@ -1091,6 +1115,10 @@ export type AIResearchReport = {
   evidence_sources: AIResearchSource[]
   consensus: AnalystConsensus | null
   report: AIResearchContent
+  data_gaps: string[]
+  changes: { since: string; items: string[] } | null
+  headline_count: number
+  results_to: string | null
   cached: boolean
 }
 
@@ -2007,7 +2035,7 @@ export function createMarriagePlan(payload: MarriagePlanPayload) {
   })
 }
 
-export function updateMarriagePlan(payload: MarriagePlanPayload) {
+export function updateMarriagePlan(payload: Partial<MarriagePlanPayload>) {
   return apiFetch<MarriagePlan>('/api/marriage-plan', {
     method: 'PATCH',
     body: JSON.stringify(payload),
@@ -2313,6 +2341,18 @@ export function getHoldingsAnalytics(signal?: AbortSignal) {
   return apiFetch<HoldingsAnalyticsResponse>('/api/holdings/analytics', { signal })
 }
 
+export type DayChange = {
+  change_amount: string | number | null
+  change_pct: string | number | null
+  market_date: string | null
+  items: Array<{ symbol: string; name: string; change_amount: string | number; change_pct: string | number; market_date: string }>
+  missing: string[]
+}
+
+export function getDayChange(signal?: AbortSignal) {
+  return apiFetch<DayChange>('/api/portfolio/day-change', { signal })
+}
+
 export function getPortfolioPerformance(range: PortfolioRange, signal?: AbortSignal) {
   return apiFetch<PortfolioPerformanceData>(`/api/portfolio/performance?range=${range}`, { signal })
 }
@@ -2518,6 +2558,10 @@ export function getAIResearchReports(symbol: string, signal?: AbortSignal) {
     `/api/research/asset/${encodeURIComponent(symbol)}/ai-reports`,
     { signal, cache: 'no-store' },
   )
+}
+
+export function getCompanyPeers(symbol: string, signal?: AbortSignal) {
+  return apiFetch<PeerComparisonItem[]>(`/api/research/asset/${encodeURIComponent(symbol)}/peers`, { signal })
 }
 
 export function generateAIResearchReport(symbol: string, refresh = false) {

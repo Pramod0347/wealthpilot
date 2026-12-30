@@ -36,6 +36,9 @@ class ResearchWorkspaceTests(unittest.TestCase):
         self.engine = create_engine("sqlite:///:memory:")
         Base.metadata.create_all(self.engine)
         self.Session = sessionmaker(bind=self.engine)
+        quotes = patch("app.services.research_service.get_cached_quotes", return_value={})
+        quotes.start()
+        self.addCleanup(quotes.stop)
 
     def tearDown(self) -> None:
         Base.metadata.drop_all(self.engine)

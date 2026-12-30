@@ -2,7 +2,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, Date, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -25,6 +25,10 @@ class MarriagePlan(Base):
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="planning", server_default="planning")
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The user's own budget categories: [{"key", "label", "group"}].
+    custom_categories: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
+    # Keys of unused categories the user doesn't want to see.
+    hidden_categories: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

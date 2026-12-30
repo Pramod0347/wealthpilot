@@ -10,6 +10,7 @@ import {
   updateBankAccount,
 } from '../lib/api'
 import { formatINR, formatINRShort } from '../lib/format'
+import { todayISO } from '../lib/today'
 import { Icon } from './Icon'
 import BankLogo from './BankLogo'
 import PrivateValue from './ui/PrivateValue'
@@ -49,7 +50,7 @@ const defaultBankAccountForm: BankAccountFormState = {
   balance: '',
   currency: 'INR',
   notes: '',
-  as_of_date: new Date().toISOString().split('T')[0],
+  as_of_date: todayISO(),
 }
 
 const COMMON_BANKS = [
@@ -397,7 +398,7 @@ export default function BanksPage() {
     setEditingId(null)
     setForm({
       ...defaultBankAccountForm,
-      as_of_date: new Date().toISOString().split('T')[0],
+      as_of_date: todayISO(),
     })
     setFormErrors({})
     setFormErrorMessage(null)
@@ -414,7 +415,7 @@ export default function BanksPage() {
       balance: String(account.balance),
       currency: account.currency || 'INR',
       notes: account.notes ?? '',
-      as_of_date: account.as_of_date ?? new Date().toISOString().split('T')[0],
+      as_of_date: todayISO(),
     })
     setFormErrors({})
     setFormErrorMessage(null)
@@ -424,7 +425,7 @@ export default function BanksPage() {
   function openQuickUpdate(account: BankAccount) {
     setQuickUpdateAccount(account)
     setQuickBalance(String(account.balance))
-    setQuickDate(new Date().toISOString().split('T')[0])
+    setQuickDate(todayISO())
     setIsQuickUpdateOpen(true)
   }
 

@@ -97,6 +97,7 @@ import {
   useFriendLoansSummaryQuery,
 } from '../queries/hooks'
 import FriendLoansSection from './FriendLoansSection'
+import SpendPlanner from './cashflow/SpendPlanner'
 import { queryKeys } from '../queries/queryKeys'
 import { primaryButtonClass, secondaryButtonClass } from '../styles/buttonStyles'
 
@@ -331,7 +332,7 @@ export default function TransactionsHubPage() {
   const queryClient = useQueryClient()
 
   // Active top-level view tab
-  const [activeView, setActiveView] = useState<'transactions' | 'emi' | 'home' | 'friends'>('transactions')
+  const [activeView, setActiveView] = useState<'transactions' | 'emi' | 'home' | 'friends' | 'planner'>('transactions')
 
   // Current active month (for present month entry & live pacing)
   const currentMonth = useMemo(() => currentMonthString(), [])
@@ -1461,6 +1462,18 @@ export default function TransactionsHubPage() {
                 {friendLoansSummary.active_friends_count}
               </span>
             ) : null}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('planner')}
+            className={`rounded-xl px-4 py-2 text-xs font-bold transition flex items-center gap-2 ${
+              activeView === 'planner'
+                ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-xs'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Calendar className="h-3.5 w-3.5 text-sky-500" />
+            <span>Next Month Plan</span>
           </button>
         </div>
 
@@ -3580,6 +3593,9 @@ export default function TransactionsHubPage() {
       {/* ── VIEW 4: MONEY LENT TO FRIENDS (SUBMODULE) ────────────────────── */}
       {/* ═══════════════════════════════════════════════════════════════════ */}
       {activeView === 'friends' && <FriendLoansSection />}
+
+      {/* ── VIEW 5: NEXT MONTH SPEND PLANNER (browser-only) ── */}
+      {activeView === 'planner' && <SpendPlanner />}
 
       {/* ── Add & Edit Transaction Drawer / Modal ───────────────────────── */}
       <div className="md:hidden">

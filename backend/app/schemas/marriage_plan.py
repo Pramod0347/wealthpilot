@@ -2,28 +2,49 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 MarriagePlanStatus = Literal["planning", "confirmed", "completed", "cancelled"]
-MarriageBudgetCategory = Literal[
-    "venue",
-    "catering",
-    "gold_jewelry",
-    "outfits",
-    "photography",
-    "decor",
-    "entertainment",
-    "gifts_favors",
-    "travel_stay",
-    "honeymoon",
-    "rituals",
-    "other",
-]
+# Categories every plan has. The user's own ones are saved on the plan, so routes check them there.
+BUILT_IN_CATEGORIES = frozenset(
+    {
+        "venue",
+        "catering",
+        "decor",
+        "travel_stay",
+        "guest_travel",
+        "photography",
+        "outfits",
+        "entertainment",
+        "rituals",
+        "gifts_favors",
+        "gold_jewelry",
+        "car",
+        "furniture",
+        "honeymoon",
+        "other",
+    }
+)
+MarriageBudgetCategory = Annotated[str, Field(min_length=1, max_length=32)]
 MarriageBudgetStatus = Literal["planned", "booked", "partial", "paid"]
 FundingSourceType = Literal["bank_account", "fixed_savings", "holding"]
 FundingMode = Literal["full", "fixed"]
+
+
+class MarriageCustomCategory(BaseModel):
+    key: str = Field(pattern=r"^custom_[a-z0-9]{1,24}$")
+    label: str = Field(max_length=40)
+    group: Literal["event", "after"] = "event"
+
+    @field_validator("label")
+    @classmethod
+    def _label_needed(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Enter a category name.")
+        return value
 
 
 class MarriageFundingSourceInput(BaseModel):
@@ -119,6 +140,17 @@ class MarriagePlanUpdate(BaseModel):
     notes: str | None = None
     # None leaves the sources unchanged; an empty list removes them all.
     funding_sources: list[MarriageFundingSourceInput] | None = None
+    # None leaves these unchanged too.
+    custom_categories: list[MarriageCustomCategory] | None = Field(default=None, max_length=30)
+    hidden_categories: list[MarriageBudgetCategory] | None = Field(default=None, max_length=60)
+
+    @field_validator("custom_categories")
+    @classmethod
+    def _no_repeats(cls, value: list[MarriageCustomCategory] | None) -> list[MarriageCustomCategory] | None:
+        for seen in ([c.key for c in value or []], [c.label.casefold() for c in value or []]):
+            if len(set(seen)) != len(seen):
+                raise ValueError("You already have a category with this name.")
+        return value
 
 
 class MarriagePlanRead(MarriagePlanBase):
@@ -134,6 +166,8 @@ class MarriagePlanRead(MarriagePlanBase):
     allocation_pct: Decimal = Decimal("0")
     spent_total: Decimal = Decimal("0")
     budget_items: list[MarriageBudgetItemRead] = Field(default_factory=list)
+    custom_categories: list[MarriageCustomCategory] = Field(default_factory=list)
+    hidden_categories: list[str] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
     model_config = ConfigDict(from_attributes=True)

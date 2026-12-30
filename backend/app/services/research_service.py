@@ -2,16 +2,20 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import datetime, timezone
+import re
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.ist import format_ist, ist_day
 from app.models.research import ResearchWatchlist, ResearchWatchlistItem, SavedResearchNote
 from app.schemas.research import (
     AIMarketPulse,
+    AnalystConsensus,
     CompanyFundamentals,
     CompanyOverview,
     CompanyResearchBundle,
@@ -37,6 +41,7 @@ from app.schemas.research import (
 )
 from app.services.market_price_service import _load_yfinance
 from app.services.price_history_service import fetch_price_history
+from app.services.quote_change import closes_by_day, has_gap, last_change
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +77,7 @@ INDIAN_MARKET_CATALOG: list[dict[str, Any]] = [
     {"symbol": "HCLTECH.NS", "display": "HCLTECH", "name": "HCL Technologies Limited", "type": "STOCK", "sector": "Information Technology", "cap": "Large Cap"},
     {"symbol": "MARUTI.NS", "display": "MARUTI", "name": "Maruti Suzuki India Limited", "type": "STOCK", "sector": "Automobile", "cap": "Large Cap"},
     {"symbol": "SUNPHARMA.NS", "display": "SUNPHARMA", "name": "Sun Pharmaceutical Industries Ltd", "type": "STOCK", "sector": "Healthcare", "cap": "Large Cap"},
-    {"symbol": "TATAMOTORS.NS", "display": "TATAMOTORS", "name": "Tata Motors Limited", "type": "STOCK", "sector": "Automobile", "cap": "Large Cap"},
+    {"symbol": "TMPV.NS", "display": "TMPV", "name": "Tata Motors Passenger Vehicles Limited", "type": "STOCK", "sector": "Automobile", "cap": "Large Cap"},
     {"symbol": "NTPC.NS", "display": "NTPC", "name": "NTPC Limited", "type": "STOCK", "sector": "Energy & Power", "cap": "Large Cap"},
     {"symbol": "AXISBANK.NS", "display": "AXISBANK", "name": "Axis Bank Limited", "type": "STOCK", "sector": "Financial Services", "cap": "Large Cap"},
     {"symbol": "KOTAKBANK.NS", "display": "KOTAKBANK", "name": "Kotak Mahindra Bank Ltd", "type": "STOCK", "sector": "Financial Services", "cap": "Large Cap"},
@@ -102,7 +107,7 @@ INDIAN_MARKET_CATALOG: list[dict[str, Any]] = [
     {"symbol": "INDUSINDBK.NS", "display": "INDUSINDBK", "name": "IndusInd Bank Limited", "type": "STOCK", "sector": "Financial Services", "cap": "Large Cap"},
 
     # High-Growth & Popular Midcaps
-    {"symbol": "ZOMATO.NS", "display": "ZOMATO", "name": "Zomato Limited (Blinkit)", "type": "STOCK", "sector": "Consumer Tech", "cap": "Large Cap"},
+    {"symbol": "ETERNAL.NS", "display": "ETERNAL", "name": "Eternal Limited (Zomato, Blinkit)", "type": "STOCK", "sector": "Consumer Tech", "cap": "Large Cap"},
     {"symbol": "JIOFIN.NS", "display": "JIOFIN", "name": "Jio Financial Services Limited", "type": "STOCK", "sector": "Financial Services", "cap": "Large Cap"},
     {"symbol": "TRENT.NS", "display": "TRENT", "name": "Trent Limited (Zudio, Westside)", "type": "STOCK", "sector": "Consumer Discretionary", "cap": "Large Cap"},
     {"symbol": "BEL.NS", "display": "BEL", "name": "Bharat Electronics Limited", "type": "STOCK", "sector": "Aerospace & Defence", "cap": "Large Cap"},
@@ -121,6 +126,7 @@ INDIAN_MARKET_CATALOG: list[dict[str, Any]] = [
     {"symbol": "PAYTM.NS", "display": "PAYTM", "name": "One 97 Communications (Paytm)", "type": "STOCK", "sector": "Financial Services", "cap": "Mid Cap"},
     {"symbol": "NYKAA.NS", "display": "NYKAA", "name": "FSN E-Commerce Ventures (Nykaa)", "type": "STOCK", "sector": "Consumer Tech", "cap": "Mid Cap"},
     {"symbol": "SWIGGY.NS", "display": "SWIGGY", "name": "Swiggy Limited (Instamart)", "type": "STOCK", "sector": "Consumer Tech", "cap": "Large Cap"},
+    {"symbol": "JPL.NS", "display": "JPL", "name": "Jio Platforms Limited", "type": "STOCK", "sector": "Telecommunications", "cap": "Large Cap"},
 ]
 
 # Quick in-memory cache
@@ -128,6 +134,52 @@ _OVERVIEW_CACHE: dict[str, tuple[datetime, CompanyOverview]] = {}
 _FUNDAMENTALS_CACHE: dict[str, tuple[datetime, CompanyFundamentals]] = {}
 QUOTE_CACHE_TTL_SECONDS = 60
 FUNDAMENTALS_CACHE_TTL_SECONDS = 6 * 60 * 60
+_INFO_CACHE: dict[str, tuple[datetime, dict[str, Any]]] = {}
+
+# Results normally arrive 45-60 days after the next quarter ends; past these ages they are out of date.
+OLD_QUARTER_DAYS = 150
+OLD_YEAR_DAYS = 487  # 16 months
+MIN_ANALYSTS = 3
+
+
+def _catalog_entry(symbol: str) -> dict[str, Any] | None:
+    return next((item for item in INDIAN_MARKET_CATALOG if item["symbol"] == symbol), None)
+
+
+def _company_info(symbol: str, *, force_refresh: bool = False) -> dict[str, Any]:
+    """Yahoo's company record, shared for a minute so one page load doesn't fetch it repeatedly."""
+    now = datetime.now(timezone.utc)
+    cached = _INFO_CACHE.get(symbol)
+    if not force_refresh and cached and (now - cached[0]).total_seconds() < QUOTE_CACHE_TTL_SECONDS:
+        return cached[1]
+    info = _load_yfinance().Ticker(symbol).info or {}
+    _INFO_CACHE[symbol] = (now, info)
+    return info
+
+
+def _asset_type(symbol: str, info: dict[str, Any]) -> str:
+    """Yahoo labels Indian ETFs as ordinary equity, so the name decides for uncatalogued symbols."""
+    entry = _catalog_entry(symbol)
+    if entry:
+        return entry["type"]
+    name = f"{info.get('longName') or ''} {info.get('shortName') or ''}"
+    is_etf = info.get("quoteType") == "ETF" or re.search(r"\bETF\b|BEES", name, re.IGNORECASE)
+    return "ETF" if is_etf or re.search(r"ETF$|BEES", clean_display_symbol(symbol)) else "STOCK"
+
+
+def _ratios_not_used_for(symbol: str, info: dict[str, Any]) -> str | None:
+    """Debt and liquidity ratios say nothing about banks (deposits are debt) or ETFs."""
+    if _asset_type(symbol, info) == "ETF":
+        return "etfs"
+    return "banks" if str(info.get("industry") or "").startswith("Banks") else None
+
+
+def _is_old(period_end: date, *, quarterly: bool, today: date) -> bool:
+    return (today - period_end).days > (OLD_QUARTER_DAYS if quarterly else OLD_YEAR_DAYS)
+
+
+def _column_date(column: Any) -> date | None:
+    return column.date() if hasattr(column, "date") else None
 
 
 def normalize_symbol(symbol: str) -> str:
@@ -209,9 +261,8 @@ def get_company_overview(symbol: str, force_refresh: bool = False) -> CompanyOve
     asset_type = catalog_entry["type"] if catalog_entry else ("ETF" if "BEES" in display_sym else "STOCK")
 
     try:
-        yf = _load_yfinance()
-        ticker = yf.Ticker(norm_symbol)
-        info = ticker.info or {}
+        info = _company_info(norm_symbol, force_refresh=force_refresh)
+        asset_type = _asset_type(norm_symbol, info)
 
         price = info.get("currentPrice") or info.get("regularMarketPrice") or info.get("previousClose")
         prev_close = info.get("regularMarketPreviousClose") or info.get("previousClose") or price
@@ -244,9 +295,10 @@ def get_company_overview(symbol: str, force_refresh: bool = False) -> CompanyOve
             volume=float(info.get("volume") or info.get("regularMarketVolume") or 0) or None,
             avg_volume=float(info.get("averageVolume") or 0) or None,
             market_cap=float(info.get("marketCap")) if info.get("marketCap") else None,
-            price_source="NSE (National Stock Exchange of India via Yahoo Finance)",
-            last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+            price_source="Yahoo Finance",
+            last_updated=format_ist(now),
             data_freshness_status="Latest available quote; provider data may be delayed",
+            symbol_found=bool(price) or catalog_entry is not None,
         )
 
         _OVERVIEW_CACHE[norm_symbol] = (now, overview)
@@ -264,7 +316,7 @@ def get_company_overview(symbol: str, force_refresh: bool = False) -> CompanyOve
             sector=sector,
             description=f"{name} listed on the National Stock Exchange of India (NSE).",
             price_source="NSE Catalog Reference",
-            last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+            last_updated=format_ist(now),
             data_freshness_status="Offline Catalog Fallback",
         )
         return fallback
@@ -282,20 +334,24 @@ def _to_float(val: Any) -> float | None:
         return None
 
 
+def _revenue(statement: Any, column: Any) -> float | None:
+    """Yahoo leaves out "Total Revenue" for many Indian companies but still has "Operating Revenue"."""
+    for name in ("Total Revenue", "Operating Revenue"):
+        value = _to_float(statement.loc[name].get(column)) if name in statement.index else None
+        if value is not None:
+            return value
+    return None
+
+
 def _to_pct(val: Any) -> float | None:
-    """Helper for decimal percentages e.g. 0.1233 -> 12.33%."""
+    """Yahoo sends these as ratios: 0.1233 is 12.33%, and 2.5 is 250%."""
     f = _to_float(val)
-    if f is None:
-        return None
-    # If in range [-2.0, 2.0], it's expressed as a decimal ratio (e.g. 0.15 = 15%)
-    if abs(f) <= 2.0:
-        return round(f * 100, 2)
-    return round(f, 2)
+    return None if f is None else round(f * 100, 2)
 
 
 def get_company_fundamentals(symbol: str) -> CompanyFundamentals:
     """
-    Fetches audited fundamentals, statements, and financial ratios with strict data quality.
+    Fetches fundamentals, statements, and financial ratios from Yahoo Finance.
     Validates dividend yield, scales debt/cash in Crores, and calculates ROE/ROCE.
     """
     norm_symbol = normalize_symbol(symbol)
@@ -306,13 +362,11 @@ def get_company_fundamentals(symbol: str) -> CompanyFundamentals:
         if (now - cached_time).total_seconds() < FUNDAMENTALS_CACHE_TTL_SECONDS:
             return cached_data
 
-    catalog_entry = next((item for item in INDIAN_MARKET_CATALOG if item["symbol"] == norm_symbol), None)
-    sector = catalog_entry["sector"] if catalog_entry else None
+    today = ist_day(now)
 
     try:
-        yf = _load_yfinance()
-        ticker = yf.Ticker(norm_symbol)
-        info = ticker.info or {}
+        ticker = _load_yfinance().Ticker(norm_symbol)
+        info = _company_info(norm_symbol)
 
         # ── 1. Validate Dividend Yield & Rate ────────────────────────────
         current_price = _to_float(info.get("currentPrice") or info.get("regularMarketPrice"))
@@ -369,14 +423,17 @@ def get_company_fundamentals(symbol: str) -> CompanyFundamentals:
             reporting_period_str = f"FY {fin.columns[0].strftime('%Y')}" if hasattr(fin.columns[0], 'strftime') else "FY Disclosures"
             for col in fin.columns[:4]:
                 col_name = col.strftime("%Y") if hasattr(col, "strftime") else str(col)[:4]
-                rev = _to_float(fin.loc["Total Revenue"].get(col) if "Total Revenue" in fin.index else None)
+                rev = _revenue(fin, col)
                 ebit = _to_float(fin.loc["EBIT"].get(col) if "EBIT" in fin.index else None)
                 net_inc = _to_float(fin.loc["Net Income"].get(col) if "Net Income" in fin.index else None)
                 diluted_eps = _to_float(fin.loc["Diluted EPS"].get(col) if "Diluted EPS" in fin.index else None)
 
+                end = _column_date(col)
                 annual_rows.append(
                     FinancialStatementRow(
                         period=f"FY {col_name}",
+                        period_end=end.isoformat() if end else None,
+                        is_old=bool(end and _is_old(end, quarterly=False, today=today)),
                         revenue=round(rev / 1e7, 2) if rev else None,
                         operating_income=round(ebit / 1e7, 2) if ebit else None,
                         net_income=round(net_inc / 1e7, 2) if net_inc else None,
@@ -416,70 +473,45 @@ def get_company_fundamentals(symbol: str) -> CompanyFundamentals:
         if q_fin is not None and not q_fin.empty:
             for col in q_fin.columns[:4]:
                 col_name = col.strftime("%b %Y") if hasattr(col, "strftime") else str(col)[:7]
-                rev = _to_float(q_fin.loc["Total Revenue"].get(col) if "Total Revenue" in q_fin.index else None)
+                rev = _revenue(q_fin, col)
                 ebit = _to_float(q_fin.loc["EBIT"].get(col) if "EBIT" in q_fin.index else None)
                 net_inc = _to_float(q_fin.loc["Net Income"].get(col) if "Net Income" in q_fin.index else None)
 
+                if rev is None and net_inc is None:
+                    continue  # Yahoo sometimes lists a quarter with no figures
+                end = _column_date(col)
                 quarterly_rows.append(
                     FinancialStatementRow(
                         period=col_name,
+                        period_end=end.isoformat() if end else None,
+                        is_old=bool(end and _is_old(end, quarterly=True, today=today)),
                         revenue=round(rev / 1e7, 2) if rev else None,
                         operating_income=round(ebit / 1e7, 2) if ebit else None,
                         net_income=round(net_inc / 1e7, 2) if net_inc else None,
                     )
                 )
 
-        # ── 4. Peer Comparisons ──────────────────────────────────────────
-        peers_list: list[PeerComparisonItem] = []
-        if sector:
-            peer_candidates = [
-                item for item in INDIAN_MARKET_CATALOG
-                if item["sector"] == sector and item["symbol"] != norm_symbol
-            ][:4]
-
-            for peer in peer_candidates:
-                p_sym = peer["symbol"]
-                p_disp = peer["display"]
-                p_price = None
-                p_pe = None
-                p_pb = None
-                p_mcap = None
-                p_chg_pct = None
-
-                # Check if in cache
-                if p_sym in _OVERVIEW_CACHE:
-                    _, ov = _OVERVIEW_CACHE[p_sym]
-                    p_price = ov.current_price
-                    p_chg_pct = ov.change_percent
-                    p_mcap = round(ov.market_cap / 1e7, 2) if ov.market_cap else None
-
-                peers_list.append(
-                    PeerComparisonItem(
-                        symbol=p_sym,
-                        display_symbol=p_disp,
-                        name=peer["name"],
-                        sector=peer["sector"],
-                        current_price=p_price,
-                        change_percent=p_chg_pct,
-                        pe_trailing=p_pe,
-                        price_to_book=p_pb,
-                        market_cap_cr=p_mcap,
-                    )
-                )
+        # ── 4. How recent the figures are ────────────────────────────────
+        # Growth and trailing ratios are "as of" the provider's most recent quarter, which can be
+        # newer than the last quarter it has statements for (HDFC Bank, for example).
+        most_recent = _to_float(info.get("mostRecentQuarter"))
+        growth_end = datetime.fromtimestamp(most_recent, timezone.utc).date() if most_recent else None
+        statement_ends = [date.fromisoformat(row.period_end) for row in quarterly_rows if row.period_end]
+        newest_end = max([*statement_ends, *([growth_end] if growth_end else [])], default=None)
 
         # ── 5. Data Quality Notes ────────────────────────────────────────
         quality_notes = [
-            "Corporate debt, cash, and market valuation figures are reported in ₹ Crores (1 Cr = ₹10M).",
-            "Dividend yield is mathematically verified from Annual DPS divided by Current Market Price.",
-            "Ratios are derived from audited consolidated financial statements where disclosed to the exchange.",
+            "Debt, cash and market value are in ₹ crore.",
+            "Dividend yield is the yearly dividend divided by the current price.",
+            "Figures come from Yahoo Finance and can be late or incomplete for Indian companies.",
         ]
 
         fundamentals = CompanyFundamentals(
             symbol=norm_symbol,
             currency="INR",
             reporting_period=reporting_period_str,
-            source="NSE Exchange Disclosures & Audited Annual/Quarterly Filings",
-            last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+            source="Yahoo Finance",
+            last_updated=format_ist(now),
             data_quality_notes=quality_notes,
             # Valuation
             pe_trailing=_to_float(info.get("trailingPE")),
@@ -520,7 +552,10 @@ def get_company_fundamentals(symbol: str) -> CompanyFundamentals:
             # Statements & Peers
             annual_statements=annual_rows,
             quarterly_statements=quarterly_rows,
-            peers=peers_list,
+            results_to=newest_end.strftime("%b %Y") if newest_end else None,
+            growth_as_of=growth_end.isoformat() if growth_end else None,
+            growth_is_old=growth_end is None or _is_old(growth_end, quarterly=True, today=today),
+            ratios_not_used_for=_ratios_not_used_for(norm_symbol, info),
         )
 
         _FUNDAMENTALS_CACHE[norm_symbol] = (now, fundamentals)
@@ -531,8 +566,8 @@ def get_company_fundamentals(symbol: str) -> CompanyFundamentals:
         return CompanyFundamentals(
             symbol=norm_symbol,
             reporting_period="Unavailable",
-            source="Exchange Disclosures",
-            last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+            source="Yahoo Finance",
+            last_updated=format_ist(now),
             data_quality_notes=["Fundamentals temporarily unavailable or unverified for this symbol."],
         )
 
@@ -553,7 +588,7 @@ def get_company_technicals(symbol: str) -> CompanyTechnicals:
     try:
         bars = fetch_price_history(norm_symbol, range_key="1Y")
         if not bars or len(bars) < 20:
-            return CompanyTechnicals(symbol=norm_symbol, last_updated=now.strftime("%d %b %Y, %I:%M %p IST"))
+            return CompanyTechnicals(symbol=norm_symbol, last_updated=format_ist(now))
 
         closes = [b["close"] for b in bars]
         volumes = [b["volume"] for b in bars]
@@ -683,11 +718,11 @@ def get_company_technicals(symbol: str) -> CompanyTechnicals:
             resistance_2=r2,
             trend_short_term=trend_st,
             trend_long_term=trend_lt,
-            last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+            last_updated=format_ist(now),
         )
     except Exception as exc:
         logger.warning(f"Technicals calculation failed for {norm_symbol}: {exc}")
-        return CompanyTechnicals(symbol=norm_symbol, last_updated=now.strftime("%d %b %Y, %I:%M %p IST"))
+        return CompanyTechnicals(symbol=norm_symbol, last_updated=format_ist(now))
 
 
 def get_company_risk(symbol: str) -> CompanyRisk:
@@ -733,54 +768,72 @@ def get_company_risk(symbol: str) -> CompanyRisk:
         de_ratio = getattr(funds, "debt_to_equity_ratio", None)
         current_ratio = getattr(funds, "current_ratio", None)
 
-        leverage_risk = "Low"
-        if de_ratio is not None:
-            if de_ratio > 1.5:
-                leverage_risk = "High"
-            elif de_ratio > 0.7:
-                leverage_risk = "Moderate"
+        not_used_for = getattr(funds, "ratios_not_used_for", None)
+        not_used_text = f"Not used for {'banks' if not_used_for == 'banks' else 'ETFs'}"
+        if not_used_for:
+            de_ratio = current_ratio = None
 
-        liquidity_risk = "Low"
-        if current_ratio is not None:
-            if current_ratio < 1.0:
-                liquidity_risk = "High"
-            elif current_ratio < 1.3:
-                liquidity_risk = "Moderate"
+        # Each measure is LOW / MODERATE / HIGH, or says plainly that it can't be judged.
+        def level(value: float | None, *, high: bool, low: bool) -> str:
+            if value is None:
+                return "NOT_AVAILABLE"
+            return "HIGH" if high else "LOW" if low else "MODERATE"
 
-        overall_rating = "Moderate Risk"
-        if (vol_1y and vol_1y > 35) or leverage_risk == "High" or (max_dd and max_dd < -35):
+        vol_status = level(vol_1y, high=(vol_1y or 0) > 35, low=(vol_1y or 0) < 22)
+        dd_status = level(max_dd, high=(max_dd or 0) < -35, low=(max_dd or 0) > -20)
+        leverage_status = level(de_ratio, high=(de_ratio or 0) > 1.5, low=(de_ratio or 0) <= 0.7)
+        liquidity_status = level(current_ratio, high=(current_ratio or 0) < 1.0, low=(current_ratio or 0) >= 1.3)
+        if not_used_for:
+            leverage_status = liquidity_status = "NOT_USED"
+
+        if vol_1y is None or max_dd is None:
+            overall_rating = "Not enough data"
+        elif "HIGH" in (vol_status, dd_status, leverage_status):
             overall_rating = "Elevated Risk"
-        elif (vol_1y and vol_1y < 22) and leverage_risk == "Low" and (max_dd and max_dd > -20):
-            overall_rating = "Low Risk"
+        elif (
+            vol_status == dd_status == "LOW"
+            and leverage_status in ("LOW", "NOT_USED")
+            and liquidity_status in ("LOW", "MODERATE", "NOT_USED")
+        ):
+            overall_rating = "Low Risk"  # only when every relevant measure is present
+        else:
+            overall_rating = "Moderate Risk"
+
+        labels = {"NOT_AVAILABLE": "Not available", "NOT_USED": "Not used"}
+        leverage_risk = labels.get(leverage_status, leverage_status.title())
+        liquidity_risk = labels.get(liquidity_status, liquidity_status.title())
+
+        def ratio_text(value: float | None) -> str:
+            return not_used_text if not_used_for else f"{value}x" if value is not None else "Not available"
 
         checklist = [
             RiskIndicator(
-                name="1Y Price Volatility",
+                name="Price swings (1 year)",
                 category="Volatility",
-                status="HIGH" if (vol_1y and vol_1y > 35) else "LOW" if (vol_1y and vol_1y < 22) else "MODERATE",
-                value_display=f"{vol_1y}%" if vol_1y else "N/A",
-                explanation="Annualized standard deviation of daily closing returns.",
+                status=vol_status,
+                value_display=f"{vol_1y}%" if vol_1y is not None else "Not available",
+                explanation="How much the price moves around in a typical year.",
             ),
             RiskIndicator(
-                name="1Y Maximum Drawdown",
+                name="Biggest fall (1 year)",
                 category="Volatility",
-                status="HIGH" if (max_dd and max_dd < -35) else "LOW" if (max_dd and max_dd > -20) else "MODERATE",
-                value_display=f"{max_dd}%" if max_dd else "N/A",
-                explanation="Deepest percentage decline from a 52-week peak to subsequent trough.",
+                status=dd_status,
+                value_display=f"{max_dd}%" if max_dd is not None else "Not available",
+                explanation="The largest drop from a high to the low that followed.",
             ),
             RiskIndicator(
-                name="Debt-to-Equity Ratio",
+                name="Debt compared with equity",
                 category="Leverage",
-                status="HIGH" if (de_ratio and de_ratio > 1.5) else "LOW" if (de_ratio and de_ratio < 0.7) else "MODERATE",
-                value_display=f"{de_ratio}x" if de_ratio else "N/A",
-                explanation="Total corporate obligations relative to shareholder net equity.",
+                status=leverage_status,
+                value_display=ratio_text(de_ratio),
+                explanation="How much the company borrows for each rupee shareholders own.",
             ),
             RiskIndicator(
-                name="Working Capital Liquidity",
+                name="Short-term cover",
                 category="Liquidity",
-                status="HIGH" if (current_ratio and current_ratio < 1.0) else "LOW" if (current_ratio and current_ratio >= 1.3) else "MODERATE",
-                value_display=f"{current_ratio}x" if current_ratio else "N/A",
-                explanation="Current assets divided by current liabilities due within one year.",
+                status=liquidity_status,
+                value_display=ratio_text(current_ratio),
+                explanation="Whether assets due within a year cover the bills due within a year.",
             ),
         ]
 
@@ -795,18 +848,61 @@ def get_company_risk(symbol: str) -> CompanyRisk:
             liquidity_risk=liquidity_risk,
             overall_risk_rating=overall_rating,
             risk_indicators=checklist,
-            last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+            last_updated=format_ist(now),
         )
     except Exception as exc:
         logger.warning(f"Risk calculation failed for {norm_symbol}: {exc}")
         return CompanyRisk(
             symbol=norm_symbol,
-            last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+            overall_risk_rating="Not enough data",
+            last_updated=format_ist(now),
         )
 
 
+def _rating_from_mean(mean: float | None) -> str | None:
+    """Yahoo's 1 (strong buy) .. 5 (strong sell) scale."""
+    if mean is None:
+        return None
+    for limit, label in ((1.5, "strong buy"), (2.5, "buy"), (3.5, "hold"), (4.5, "sell")):
+        if mean <= limit:
+            return label
+    return "strong sell"
+
+
+def get_analyst_consensus(symbol: str) -> AnalystConsensus | None:
+    """Analyst rating and price targets as published by Yahoo Finance."""
+    norm_symbol = normalize_symbol(symbol)
+    try:
+        info = _company_info(norm_symbol)
+    except Exception as exc:
+        logger.info("Analyst consensus unavailable for %s: %s", norm_symbol, type(exc).__name__)
+        return None
+    count = info.get("numberOfAnalystOpinions")
+    if not count:
+        return None
+
+    def money(key: str) -> float | None:
+        value = _to_float(info.get(key))
+        return round(value, 2) if value is not None else None
+
+    price = money("currentPrice") or money("regularMarketPrice")
+    target = money("targetMeanPrice")
+    rating = (info.get("recommendationKey") or "").replace("_", " ").strip().lower()
+    if rating in {"", "none"}:
+        rating = _rating_from_mean(_to_float(info.get("recommendationMean"))) or ""
+    return AnalystConsensus(
+        rating=rating or None,
+        analysts_count=int(count),
+        target_mean=target,
+        target_high=money("targetHighPrice"),
+        target_low=money("targetLowPrice"),
+        current_price=price,
+        upside_pct=round((target - price) / price * 100, 1) if target and price else None,
+    )
+
+
 def get_company_valuation_scenarios(symbol: str) -> CompanyValuationScenarios:
-    """Computes transparent valuation multiples and scenario assumptions."""
+    """Valuation ratios, plus what analysts' low, average and high targets imply from today's price."""
     norm_symbol = normalize_symbol(symbol)
     now = datetime.now(timezone.utc)
 
@@ -822,48 +918,23 @@ def get_company_valuation_scenarios(symbol: str) -> CompanyValuationScenarios:
 
         scenarios: list[ValuationScenario] = []
 
-        if eps and eps > 0 and cur_price and cur_price > 0:
-            base_pe = pe if pe and pe > 0 else 20.0
-            # Conservative (20% discount on target multiple)
-            cons_pe = round(base_pe * 0.8, 1)
-            cons_target = round(eps * cons_pe, 2)
-            cons_upside = round(((cons_target - cur_price) / cur_price) * 100, 2)
-            scenarios.append(
-                ValuationScenario(
-                    scenario="Conservative",
-                    target_pe=cons_pe,
-                    target_price=cons_target,
-                    implied_upside_pct=cons_upside,
-                    description="Assumes contraction in earnings multiple due to macro or margin headwinds.",
-                )
-            )
-
-            # Base Case
-            base_target = round(eps * base_pe, 2)
-            base_upside = round(((base_target - cur_price) / cur_price) * 100, 2)
-            scenarios.append(
-                ValuationScenario(
-                    scenario="Base Case",
-                    target_pe=round(base_pe, 1),
-                    target_price=base_target,
-                    implied_upside_pct=base_upside,
-                    description="Maintains current trailing multiple anchored to reported run-rate earnings.",
-                )
-            )
-
-            # Optimistic (25% multiple expansion)
-            bull_pe = round(base_pe * 1.25, 1)
-            bull_target = round(eps * bull_pe, 2)
-            bull_upside = round(((bull_target - cur_price) / cur_price) * 100, 2)
-            scenarios.append(
-                ValuationScenario(
-                    scenario="Optimistic",
-                    target_pe=bull_pe,
-                    target_price=bull_target,
-                    implied_upside_pct=bull_upside,
-                    description="Reflects multiple rerating driven by operating leverage and accelerated growth.",
-                )
-            )
+        consensus = get_analyst_consensus(norm_symbol)
+        analysts = (consensus.analysts_count or 0) if consensus else 0
+        scenarios_note = None
+        if consensus is None or analysts < MIN_ANALYSTS:
+            scenarios_note = "Not enough analyst coverage"
+        elif cur_price:
+            for label, target in (
+                ("Low target", consensus.target_low),
+                ("Average target", consensus.target_mean),
+                ("High target", consensus.target_high),
+            ):
+                if target:
+                    scenarios.append(ValuationScenario(
+                        scenario=label,
+                        target_price=target,
+                        implied_upside_pct=round((target - cur_price) / cur_price * 100, 2),
+                    ))
 
         # Graham Number = sqrt(22.5 * EPS * BookValue)
         graham = None
@@ -874,20 +945,68 @@ def get_company_valuation_scenarios(symbol: str) -> CompanyValuationScenarios:
             symbol=norm_symbol,
             current_price=cur_price,
             pe_trailing=pe,
-            pe_historical_median=round(pe * 0.95, 1) if pe else None,
             price_to_book=pb,
             eps_trailing=eps,
             graham_number=graham,
             scenarios=scenarios,
-            calculation_notes="Valuation scenarios apply target P/E multipliers directly to reported trailing twelve-month EPS.",
-            last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+            analysts_count=analysts or None,
+            scenarios_note=scenarios_note,
+            last_updated=format_ist(now),
         )
     except Exception as exc:
         logger.warning(f"Valuation calculation failed for {norm_symbol}: {exc}")
         return CompanyValuationScenarios(
             symbol=norm_symbol,
-            last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+            last_updated=format_ist(now),
         )
+
+
+# ── Peers ─────────────────────────────────────────────────────────────────────
+
+_PEERS_CACHE: dict[str, tuple[datetime, list[PeerComparisonItem]]] = {}
+MAX_PEERS = 4
+
+
+def _peer_row(entry: dict[str, Any]) -> PeerComparisonItem:
+    row = PeerComparisonItem(
+        symbol=entry["symbol"], display_symbol=entry["display"], name=entry["name"], sector=entry["sector"]
+    )
+    try:
+        info = _company_info(entry["symbol"])
+    except Exception as exc:
+        logger.info("Peer data unavailable for %s: %s", entry["symbol"], type(exc).__name__)
+        return row
+    market_cap = _to_float(info.get("marketCap"))
+    return row.model_copy(update={
+        "current_price": _to_float(info.get("currentPrice") or info.get("regularMarketPrice")),
+        "pe_trailing": _to_float(info.get("trailingPE")),
+        "price_to_book": _to_float(info.get("priceToBook")),
+        "roe": _to_pct(info.get("returnOnEquity")),
+        "market_cap_cr": round(market_cap / 1e7, 2) if market_cap else None,
+    })
+
+
+def get_company_peers(symbol: str) -> list[PeerComparisonItem]:
+    """Up to four catalogued companies from the same sector, fetched in parallel."""
+    norm_symbol = normalize_symbol(symbol)
+    entry = _catalog_entry(norm_symbol)
+    if entry is None or entry["type"] != "STOCK":
+        return []
+    now = datetime.now(timezone.utc)
+    cached = _PEERS_CACHE.get(norm_symbol)
+    if cached and (now - cached[0]).total_seconds() < FUNDAMENTALS_CACHE_TTL_SECONDS:
+        return cached[1]
+    peers = [
+        item for item in INDIAN_MARKET_CATALOG
+        if item["sector"] == entry["sector"] and item["type"] == "STOCK" and item["symbol"] != norm_symbol
+    ][:MAX_PEERS]
+    if not peers:
+        return []
+    with ThreadPoolExecutor(max_workers=MAX_PEERS) as pool:
+        rows = list(pool.map(_peer_row, peers))
+    if all(row.current_price is not None for row in rows):  # don't keep a failed fetch for hours
+        _PEERS_CACHE[norm_symbol] = (now, rows)
+    return rows
 
 
 # ── Production Aggregated Research Bundle Service ─────────────────────────────
@@ -921,7 +1040,7 @@ def get_company_research_bundle(symbol: str, force_refresh: bool = False) -> Com
         technicals=technicals,
         valuation=valuation,
         risk=risk,
-        last_updated=now.strftime("%d %b %Y, %I:%M %p IST"),
+        last_updated=format_ist(now),
     )
 
     _BUNDLE_CACHE[norm_symbol] = (now, bundle)
@@ -955,70 +1074,117 @@ def _format_volume(volume: float | None) -> str | None:
     return f"{volume:.0f}"
 
 
-def _extract_research_quote(history: Any, symbol: str) -> dict[str, Any] | None:
-    if history is None:
-        return None
-
-    frame = history
-    columns = getattr(frame, "columns", None)
+def _symbol_frame(history: Any, symbol: str) -> Any:
+    """One symbol's rows from a multi-symbol download."""
+    columns = getattr(history, "columns", None)
     if columns is not None and getattr(columns, "nlevels", 1) > 1:
         for level in range(columns.nlevels):
             if symbol in columns.get_level_values(level):
-                frame = frame.xs(symbol, axis=1, level=level)
-                break
-
-    if getattr(frame, "empty", True) or "Close" not in frame.columns:
+                return history.xs(symbol, axis=1, level=level)
         return None
+    return history
 
-    closes = frame["Close"].dropna()
-    if closes.empty:
-        return None
 
-    price = float(closes.iloc[-1])
-    previous_close = float(closes.iloc[-2]) if len(closes) > 1 else None
-    change = price - previous_close if previous_close else None
-    change_pct = (change / previous_close * 100) if change is not None and previous_close else None
-    volumes = frame["Volume"].dropna() if "Volume" in frame.columns else None
-    volume = float(volumes.iloc[-1]) if volumes is not None and not volumes.empty else None
-    return {
-        "price": price,
-        "change": change,
-        "change_pct": change_pct,
-        "volume": volume,
-        "market_date": closes.index[-1],
-    }
+def _is_exchange_symbol(symbol: str) -> bool:
+    """Indices and listed shares have daily sessions; currencies and futures trade nearly all day."""
+    return symbol.startswith("^") or symbol.endswith((".NS", ".BO"))
+
+
+def _is_indian_session(symbol: str) -> bool:
+    return symbol in {"^NSEI", "^BSESN", "^NSEBANK", "^CNXIT"} or symbol.endswith((".NS", ".BO"))
+
+
+def _download_quotes(symbols: list[str]) -> dict[str, dict[str, Any]]:
+    """Latest price and day change per symbol. Days missing from the daily data are filled from
+    15-minute data, so a gap can't turn a rise into a fall."""
+    if not symbols:
+        return {}
+    yf = _load_yfinance()
+
+    def download(wanted: list[str], interval: str) -> Any:
+        return yf.download(
+            tickers=" ".join(wanted),
+            period="5d",
+            interval=interval,
+            auto_adjust=False,
+            group_by="ticker",
+            threads=True,
+            progress=False,
+            timeout=15,
+        )
+
+    history = download(symbols, "1d")
+    frames = {symbol: _symbol_frame(history, symbol) for symbol in symbols}
+    daily = {symbol: closes_by_day(frame) for symbol, frame in frames.items()}
+    latest_indian = max((max(days) for symbol, days in daily.items() if days and _is_indian_session(symbol)), default=None)
+
+    def expected(symbol: str) -> date | None:
+        return latest_indian if _is_indian_session(symbol) else None
+
+    gaps = [s for s in symbols if _is_exchange_symbol(s) and has_gap(daily[s], expected(s))]
+    intraday: dict[str, dict[date, float]] = {}
+    if gaps:
+        try:
+            filled = download(gaps, "15m")
+            intraday = {symbol: closes_by_day(_symbol_frame(filled, symbol)) for symbol in gaps}
+        except Exception as exc:
+            logger.warning("Could not fill missing daily closes: %s", type(exc).__name__)
+
+    quotes: dict[str, dict[str, Any]] = {}
+    for symbol in symbols:
+        if symbol in gaps:
+            latest = last_change(daily[symbol], intraday.get(symbol), expected(symbol))
+        else:
+            # Nothing is missing (or it's a near-24h market), so the last two closes are right.
+            days = sorted(daily[symbol])[-2:]
+            latest = last_change({day: daily[symbol][day] for day in days}, daily[symbol])
+        if latest is None:
+            continue
+        volumes = frames[symbol]["Volume"].dropna() if "Volume" in frames[symbol].columns else None
+        quotes[symbol] = {
+            "price": latest.price,
+            "change": latest.change,
+            "change_pct": latest.change_pct,
+            "volume": float(volumes.iloc[-1]) if volumes is not None and not volumes.empty else None,
+            "market_date": latest.market_date,
+        }
+    return quotes
+
+
+# Includes symbols Yahoo doesn't know (as None) so they aren't requested on every page load.
+_QUOTES_CACHE: dict[str, tuple[datetime, dict[str, Any] | None]] = {}
+
+
+def _remember_quotes(symbols: list[str], quotes: dict[str, dict[str, Any]]) -> None:
+    now = datetime.now(timezone.utc)
+    _QUOTES_CACHE.update({symbol: (now, quotes.get(symbol)) for symbol in symbols})
 
 
 def _fetch_research_quotes() -> dict[str, dict[str, Any]]:
-    yf = _load_yfinance()
-    stock_symbols = {
-        item["symbol"] for item in INDIAN_MARKET_CATALOG if item["type"] == "STOCK"
-    }
-    etf_symbols = {
-        etf for _, _, etf in RESEARCH_INDEX_CONFIG if etf is not None
-    }
+    stock_symbols = {item["symbol"] for item in INDIAN_MARKET_CATALOG if item["type"] == "STOCK"}
+    etf_symbols = {etf for _, _, etf in RESEARCH_INDEX_CONFIG if etf is not None}
     symbols = sorted(stock_symbols | etf_symbols | RESEARCH_INDEX_SYMBOLS)
-
-    history = yf.download(
-        tickers=" ".join(symbols),
-        period="5d",
-        interval="1d",
-        auto_adjust=False,
-        group_by="ticker",
-        threads=True,
-        progress=False,
-        timeout=15,
-    )
-    quotes: dict[str, dict[str, Any]] = {}
-    for symbol in symbols:
-        try:
-            quote = _extract_research_quote(history, symbol)
-        except (KeyError, TypeError, ValueError, IndexError) as exc:
-            logger.warning("Could not parse research quote for %s: %s", symbol, exc)
-            continue
-        if quote is not None:
-            quotes[symbol] = quote
+    quotes = _download_quotes(symbols)
+    if quotes:
+        _remember_quotes(symbols, quotes)
     return quotes
+
+
+def get_cached_quotes(symbols: set[str]) -> dict[str, dict[str, Any]]:
+    """Quotes for a list of symbols, sharing the home page's five-minute cache."""
+    now = datetime.now(timezone.utc)
+
+    def fresh(symbol: str) -> bool:
+        cached = _QUOTES_CACHE.get(symbol)
+        return cached is not None and (now - cached[0]).total_seconds() < RESEARCH_HOME_TTL_SECONDS
+
+    missing = sorted(symbol for symbol in symbols if not fresh(symbol))
+    if missing:
+        try:
+            _remember_quotes(missing, _download_quotes(missing))
+        except Exception as exc:
+            logger.warning("Watchlist quotes unavailable: %s", type(exc).__name__)
+    return {s: cached[1] for s in symbols if (cached := _QUOTES_CACHE.get(s)) and cached[1]}
 
 
 def _build_market_movers(
@@ -1193,19 +1359,13 @@ def list_watchlists(db: Session) -> list[ResearchWatchlistRead]:
         db.execute(select(SavedResearchNote.symbol)).scalars().all()
     )
 
+    quotes = get_cached_quotes({it.symbol for wl in watchlists for it in wl.items})
+
     reads: list[ResearchWatchlistRead] = []
     for wl in watchlists:
         item_reads: list[ResearchWatchlistItemRead] = []
         for it in wl.items:
-            price = None
-            chg = None
-            chg_pct = None
-            if it.symbol in _OVERVIEW_CACHE:
-                _, cached = _OVERVIEW_CACHE[it.symbol]
-                price = cached.current_price
-                chg = cached.change
-                chg_pct = cached.change_percent
-
+            quote = quotes.get(it.symbol, {})
             has_thesis = it.symbol in saved_symbols
 
             item_reads.append(
@@ -1218,9 +1378,9 @@ def list_watchlists(db: Session) -> list[ResearchWatchlistRead]:
                     notes=it.notes,
                     target_price=it.target_price,
                     added_price=it.added_price,
-                    current_price=price,
-                    change=chg,
-                    change_percent=chg_pct,
+                    current_price=quote.get("price"),
+                    change=quote.get("change"),
+                    change_percent=quote.get("change_pct"),
                     has_saved_thesis=has_thesis,
                     created_at=it.created_at,
                 )

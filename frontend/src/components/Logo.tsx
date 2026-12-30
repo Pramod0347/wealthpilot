@@ -23,7 +23,7 @@ export default function Logo({
       <img
         src={wealthPilotMobileLogo}
         alt="WealthPilot"
-        className="h-12 w-12 shrink-0 rounded-2xl object-cover"
+        className="h-10 w-10 shrink-0 rounded-2xl object-cover"
       />
     )
   }

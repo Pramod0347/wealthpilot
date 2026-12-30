@@ -15,6 +15,7 @@ from app.schemas.research import (
     CompanyTechnicals,
     CompanyValuationScenarios,
     MarketNewsFeed,
+    PeerComparisonItem,
     IPOListingsResponse,
     IPORiskAnalysis,
     IPORiskAnalysisRequest,
@@ -39,6 +40,7 @@ from app.services.research_service import (
     get_company_financial_ratios,
     get_company_fundamentals,
     get_company_overview,
+    get_company_peers,
     get_company_research_bundle,
     get_company_risk,
     get_company_technicals,
@@ -190,6 +192,12 @@ def get_symbol_research_bundle(
         ) from exc
 
 
+@router.get("/asset/{symbol}/peers", response_model=list[PeerComparisonItem])
+def get_symbol_peers(symbol: str) -> list[PeerComparisonItem]:
+    """Price, P/E and P/B for up to four companies in the same sector (loaded separately from the page)."""
+    return get_company_peers(symbol)
+
+
 @router.get("/overview/{symbol}", response_model=CompanyOverview)
 def get_symbol_overview(symbol: str) -> CompanyOverview:
     """Returns company overview, current price, day high/low, 52W range and business description."""
@@ -252,7 +260,7 @@ def get_symbol_risk(symbol: str) -> CompanyRisk:
 
 @router.get("/valuation/{symbol}", response_model=CompanyValuationScenarios)
 def get_symbol_valuation(symbol: str) -> CompanyValuationScenarios:
-    """Returns transparent valuation scenarios (Conservative, Base, Bull) and Graham number."""
+    """Returns valuation ratios and what analysts' low, average and high targets imply."""
     try:
         return get_company_valuation_scenarios(symbol)
     except Exception as exc:

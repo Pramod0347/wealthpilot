@@ -8,6 +8,7 @@ from app.schemas.marriage_plan import (
     MarriageBudgetItemCreate,
     MarriageBudgetItemRead,
     MarriageBudgetItemUpdate,
+    MarriageCustomCategory,
     MarriageFundingSourceInput,
     MarriagePlanCreate,
     MarriagePlanRead,
@@ -16,6 +17,7 @@ from app.schemas.marriage_plan import (
 from app.services.marriage_plan_service import (
     funding_source_exists,
     get_marriage_plan,
+    is_known_category,
     serialize_marriage_budget_item,
     serialize_marriage_plan,
 )
@@ -28,6 +30,25 @@ def _validate_linked_goal(db: Session, linked_goal_id: int | None) -> None:
         return
     if db.get(FinancialGoal, linked_goal_id) is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Linked financial goal not found")
+
+
+def require_known_category(plan: MarriagePlan, category: str) -> None:
+    if not is_known_category(plan, category):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="This category no longer exists. Reload the page and pick another.",
+        )
+
+
+def _require_used_categories_kept(plan: MarriagePlan, own: list[MarriageCustomCategory]) -> None:
+    kept = {category.key for category in own}
+    used = {item.category for item in plan.budget_items}
+    for category in plan.custom_categories or []:
+        if category["key"] in used - kept:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f'Move or remove the items in "{category["label"]}" first.',
+            )
 
 
 def _replace_funding_sources(db: Session, plan: MarriagePlan, inputs: list[MarriageFundingSourceInput]) -> None:
@@ -97,7 +118,11 @@ def update_marriage_plan(payload: MarriagePlanUpdate, db: Session = Depends(get_
     plan = get_marriage_plan(db)
     if plan is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Marriage plan not found")
+    if payload.custom_categories is not None:
+        _require_used_categories_kept(plan, payload.custom_categories)
     for field, value in payload.model_dump(exclude_unset=True, exclude={"funding_sources"}).items():
+        if value is None and field in ("custom_categories", "hidden_categories"):
+            continue
         setattr(plan, field, value)
     return _save_plan(db, plan, payload.funding_sources)
 
@@ -136,6 +161,7 @@ def create_marriage_budget_item(
     if plan is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Create a marriage plan first.")
     _validate_linked_goal(db, payload.linked_goal_id)
+    require_known_category(plan, payload.category)
     values = payload.model_dump(exclude_none=True, exclude={"create_financial_goal", "goal_priority"})
     values["title"] = payload.title.strip()
     if not values["title"]:
@@ -185,6 +211,8 @@ def update_marriage_budget_item(
     updates = payload.model_dump(exclude_unset=True, exclude={"create_financial_goal"})
     if "linked_goal_id" in updates:
         _validate_linked_goal(db, updates["linked_goal_id"])
+    if updates.get("category") is not None:
+        require_known_category(plan, updates["category"])
     if "title" in updates and updates["title"] is not None:
         updates["title"] = updates["title"].strip()
         if not updates["title"]:

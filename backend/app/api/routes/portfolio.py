@@ -2,8 +2,10 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.schemas.day_change import DayChangeResponse
 from app.schemas.portfolio_intelligence import PortfolioIntelligenceResponse
 from app.schemas.portfolio_snapshot import PerformanceRange, PortfolioPerformanceResponse, PortfolioSnapshotRead
+from app.services.day_change_service import get_day_change
 from app.services.portfolio_intelligence_service import build_portfolio_intelligence
 from app.services.portfolio_snapshot_service import get_portfolio_performance, upsert_today_snapshot
 from app.schemas.stock_analytics import StocksAIViewResponse
@@ -30,6 +32,12 @@ router = APIRouter(prefix="/portfolio", tags=["portfolio"])
 @router.post("/snapshots/today", response_model=PortfolioSnapshotRead)
 def save_today_snapshot(db: Session = Depends(get_db)) -> PortfolioSnapshotRead:
     return upsert_today_snapshot(db)
+
+
+@router.get("/day-change", response_model=DayChangeResponse)
+def portfolio_day_change(db: Session = Depends(get_db)) -> DayChangeResponse:
+    """Stocks and ETFs against their previous market close."""
+    return get_day_change(db)
 
 
 @router.get("/performance", response_model=PortfolioPerformanceResponse)

@@ -619,7 +619,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
     { key: 'current_price', label: 'Current price', value: Number.isFinite(numericCurrentPrice) && numericCurrentPrice > 0 ? numericCurrentPrice : null, color: 'text-sky-500' },
     { key: 'support_1', label: 'S1', value: pivotLevels?.support_1 ?? null, color: 'text-emerald-500' },
     { key: 'support_2', label: 'S2', value: pivotLevels?.support_2 ?? null, color: 'text-emerald-600' },
-  ]
+  ].filter((level) => level.key !== 'average_buy' || level.value !== null)
 
   return (
     <div className={`flex flex-col gap-2.5 ${className}`}>
@@ -664,7 +664,7 @@ export const TradingViewChart: React.FC<TradingViewChartProps> = ({
               </button>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none">
             {levelCards.map((level) => {
               const isAvailable = level.value !== null && Number.isFinite(level.value)
               return (

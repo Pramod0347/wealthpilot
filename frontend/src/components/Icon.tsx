@@ -44,6 +44,10 @@ import {
   Compass,
   HeartHandshake,
   Shield,
+  PiggyBank,
+  Target,
+  Calculator,
+  Pin,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -94,6 +98,10 @@ export const icons = {
   maximize: Maximize2,
   marriage: HeartHandshake,
   policies: Shield,
+  deposits: PiggyBank,
+  goals: Target,
+  tax: Calculator,
+  pin: Pin,
 } satisfies Record<string, LucideIcon>
 
 export type IconName = keyof typeof icons

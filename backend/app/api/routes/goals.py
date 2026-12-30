@@ -27,7 +27,7 @@ from app.services.financial_goals_service import (
     serialize_financial_goal,
     sync_home_contribution_for_house_goal,
 )
-from app.services.marriage_plan_service import get_marriage_plan
+from app.services.marriage_plan_service import get_marriage_plan, is_known_category
 
 router = APIRouter(prefix="/goals", tags=["goals"])
 
@@ -76,6 +76,8 @@ def _apply_marriage_link(db: Session, goal: FinancialGoal, link: GoalMarriageLin
     plan = get_marriage_plan(db)
     if plan is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Create a marriage plan first.")
+    if not is_known_category(plan, link.category):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Pick a marriage budget category.")
     current = serialize_financial_goal(db, goal, resolve_marriage_link=False)
     db.add(
         MarriageBudgetItem(

@@ -17,6 +17,7 @@ import {
   type QuickAchievementPayload,
 } from '../lib/api'
 import { formatINR, formatINRShort, formatPct, getTrendClass } from '../lib/format'
+import { allCategories } from '../lib/marriageBudget'
 import { usePrivacyMode } from '../context/PrivacyContext'
 import { Icon, type IconName } from './Icon'
 import PrivateValue from './ui/PrivateValue'
@@ -153,21 +154,6 @@ const goalTypeOptions: Array<{ value: FinancialGoal['goal_type']; label: string 
   { value: 'retirement', label: 'Retirement' },
   { value: 'education', label: 'Education' },
   { value: 'custom', label: 'Custom' },
-]
-
-const marriageCategoryOptions: Array<{ value: MarriageBudgetCategory; label: string }> = [
-  { value: 'venue', label: 'Venue & Hall' },
-  { value: 'catering', label: 'Catering & Food' },
-  { value: 'gold_jewelry', label: 'Gold & Jewelry' },
-  { value: 'outfits', label: 'Outfits & Makeup' },
-  { value: 'photography', label: 'Photography & Video' },
-  { value: 'decor', label: 'Decor & Lighting' },
-  { value: 'entertainment', label: 'Music & Entertainment' },
-  { value: 'gifts_favors', label: 'Gifts & Invites' },
-  { value: 'travel_stay', label: 'Travel & Stay' },
-  { value: 'honeymoon', label: 'Honeymoon' },
-  { value: 'rituals', label: 'Rituals & Priest' },
-  { value: 'other', label: 'Contingency / Other' },
 ]
 
 const linkedSourceOptions: Array<{ value: NonNullable<FinancialGoal['linked_source_type']>; label: string }> = [
@@ -1763,7 +1749,7 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
 
                       {/* Current Saved vs Target Valuation Hero */}
                       <div className="mt-5 rounded-2xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-800/40 p-5 space-y-3.5">
-                        <div className="flex items-start justify-between gap-3">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                           <div>
                             <span className={LABEL}>Current Capital Saved</span>
                             <div className="mt-1">
@@ -1778,7 +1764,7 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
                               </span>
                             </div>
                           </div>
-                          <div className="text-right">
+                          <div className="sm:text-right">
                             <span className={LABEL}>Target Amount</span>
                             <div className="mt-1">
                               <PrivateValue
@@ -1793,7 +1779,7 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
 
                         {/* Progress Bar with Percentage and Shortfall Notice */}
                         <div className="space-y-1.5">
-                          <div className="flex items-center justify-between text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
                             <span className="font-bold text-slate-800 dark:text-slate-200">
                               <PrivateValue value={formatPct(progress)} mask="•••" hideColor /> funded
                             </span>
@@ -2459,8 +2445,8 @@ export default function GoalsPage({ onNavigate }: { onNavigate?: (page: string) 
                                 onChange={(e) => setNewMarriageCategory(e.target.value as MarriageBudgetCategory)}
                                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs text-slate-900 outline-none focus:border-teal-500 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
                               >
-                                {marriageCategoryOptions.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
+                                {allCategories(marriagePlan).map((opt) => (
+                                  <option key={opt.key} value={opt.key}>
                                     {opt.label}
                                   </option>
                                 ))}

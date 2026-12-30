@@ -4,6 +4,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
 import Dashboard from './components/Dashboard'
+import SyncedLabel from './components/dashboard/SyncedLabel'
 import FinancialAnalyticsPage from './components/analytics/FinancialAnalyticsPage'
 import StocksPage from './components/StocksPage'
 import ResearchPage from './components/ResearchPage'
@@ -44,7 +45,7 @@ const mobilePrimaryNav: NavItem[] = [
   { key: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
   { key: 'stocks', label: 'Stocks', icon: 'stocks' },
   { key: 'banks', label: 'Banks', icon: 'banks' },
-  { key: 'deposits', label: 'Deposits', icon: 'portfolio' },
+  { key: 'deposits', label: 'Deposits', icon: 'deposits' },
   { key: 'cards', label: 'Cards', icon: 'cards' },
   { key: 'more', label: 'More', icon: 'menu' },
 ]
@@ -54,10 +55,10 @@ const mobileMoreNav: NavItem[] = [
   { key: 'pfepf', label: 'PF / EPF', icon: 'pfepf' },
   { key: 'transactions', label: 'Cashflow', icon: 'transactions' },
   { key: 'analytics', label: 'Analytics', icon: 'analytics' },
-  { key: 'goals', label: 'Goals', icon: 'portfolio' },
+  { key: 'goals', label: 'Goals', icon: 'goals' },
   { key: 'marriage', label: 'Marriage Plan', icon: 'marriage' },
   { key: 'policies', label: 'Policies', icon: 'policies' },
-  { key: 'tax', label: 'Tax Center', icon: 'reports' },
+  { key: 'tax', label: 'Tax Center', icon: 'tax' },
   { key: 'reports', label: 'Reports', icon: 'reports' },
   { key: 'settings', label: 'Settings', icon: 'settings' },
 ]
@@ -232,8 +233,16 @@ export default function App() {
   const pageConfig = {
     dashboard: {
       title: 'Dashboard',
-      subtitle: 'Quick command center for your money',
-      content: <Dashboard onOpenStocks={() => setActivePage('stocks')} onOpenCards={() => setActivePage('cards')} onOpenGoals={() => setActivePage('goals')} />,
+      subtitle: <SyncedLabel />,
+      content: (
+        <Dashboard
+          onOpenStocks={() => setActivePage('stocks')}
+          onOpenCards={() => setActivePage('cards')}
+          onOpenGoals={() => setActivePage('goals')}
+          onOpenBanks={() => setActivePage('banks')}
+          onOpenCashflow={() => setActivePage('transactions')}
+        />
+      ),
     },
     stocks: {
       title: 'Stocks & Investments',

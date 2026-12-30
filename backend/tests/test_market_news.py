@@ -43,6 +43,41 @@ class MarketNewsTests(unittest.TestCase):
         self.assertEqual(items[1].category, "EARNINGS")
         self.assertEqual(items[0].published_at, "18 Nov, 3:30 PM")  # IST
 
+    def test_repeated_stories_live_pages_and_predictions_are_left_out(self) -> None:
+        titles = [
+            "Sensex gains 134 points, Nifty ends above 25,500 as banks rally",
+            "Closing bell: Sensex gains 134 points; Nifty above 25,500",
+            "Stock Market LIVE Updates: Sensex, Nifty open higher",
+            "Nifty prediction for Thursday: key levels",
+            "Stocks to watch tomorrow: TCS, Infosys",
+            "RBI holds repo rate at policy meeting",
+        ]
+        rows = [{"title": t, "publisher": "Mint", "published": None, "url": None} for t in titles]
+        kept = [row for row in rows if not svc._JUNK.search(row["title"])]
+        with patch.object(svc, "_fetch_rss", side_effect=[kept, []]):
+            items = svc.fetch_market_headlines()
+        self.assertEqual([i.title for i in items], [titles[0], titles[5]])
+
+    def test_old_stories_and_extra_round_ups_are_left_out(self) -> None:
+        titles = [
+            "Sensex climbs over 600 points, Nifty trades above 15,700",
+            "Closing bell: markets recover late",
+            "Sensex and Nifty edge up as crude cools",
+            "Nifty reclaims 25,500 while Sensex adds modest gains",
+            "Banks lead Sensex, Nifty rebound; realty shines",
+            "Sensex, Nifty snap losing streak on global cues",
+            "RBI holds repo rate at policy meeting",
+        ]
+        rows = [{"title": t, "publisher": "Mint", "published": None, "url": None} for t in titles]
+        with patch.object(svc, "_fetch_rss", side_effect=[rows, []]):
+            items = svc.fetch_market_headlines(25526.0)
+        self.assertEqual([i.title for i in items], [*titles[1:5], titles[6]])
+
+    def test_unknown_direction_never_claims_a_rise_or_fall(self) -> None:
+        with patch.object(svc, "generate_json_with_model", side_effect=svc.GeminiGenerationError("off")):
+            result = svc.build_market_explainer([_index("NIFTY 50", None)], [_news("n1", "Sensex falls")])
+        self.assertEqual((result.direction, result.headline), ("UNKNOWN", "What moved the market today"))
+
     def test_network_failure_returns_empty(self) -> None:
         with patch.object(svc.urllib.request, "urlopen", side_effect=TimeoutError):
             self.assertEqual(svc.fetch_market_headlines(), [])

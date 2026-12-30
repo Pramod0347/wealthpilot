@@ -9,6 +9,7 @@ import {
   updateFixedSavingsAccount,
 } from '../lib/api'
 import { formatINR, formatINRShort, formatPct, formatSignedPct, getTrendClass } from '../lib/format'
+import { todayISO } from '../lib/today'
 import { usePrivacyMode } from '../context/PrivacyContext'
 import { Icon, type IconName } from './Icon'
 import PrivateValue from './ui/PrivateValue'
@@ -416,7 +417,7 @@ export default function FixedSavingsPage() {
       interest_rate: account.interest_rate == null ? '' : String(account.interest_rate),
       start_date: account.start_date ?? '',
       maturity_date: account.maturity_date ?? '',
-      as_of_date: account.as_of_date ?? '',
+      as_of_date: todayISO(),
       notes: account.notes ?? '',
     })
     setFormErrors({})
